@@ -30,8 +30,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$root = Split-Path -Parent $PSScriptRoot
-$downloads = Join-Path ([System.IO.Path]::GetTempPath()) "StatsTrimmer-ConsumableData"
+. (Join-Path $PSScriptRoot "GeneratorCommon.ps1")
 
 # The tables the script reads, with the columns it reads from each
 $tableColumns = [ordered]@{
@@ -131,62 +130,29 @@ $vsTypes = @{
 $formula = '\$\{[^{}]*\}'
 $value = "(?:$formula|\$\d+[sodt]\d*|\d+)"
 
-class SkipSpell : System.Exception {
-	SkipSpell([string]$message) : base($message) {}
-}
-
-# A table's rows, downloaded or from -From. Stops when it has no rows or lacks a column the script reads.
-function Read-Table([string]$name) {
-	if ($From) {
-		$file = Join-Path $From "$name.csv"
-	}
-	else {
-		$file = Join-Path $downloads "$name.csv"
-		$url = "https://wago.tools/db2/$name/csv?build=$Build&locale=enUS"
-		Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
-	}
-	$rows = @(Import-Csv -Path $file -Encoding utf8)
-	if ($rows.Count -eq 0) {
-		throw "$name has no rows"
-	}
-	$columns = $rows[0].PSObject.Properties.Name
-	$missing = @($tableColumns[$name] | Where-Object { $columns -notcontains $_ })
-	if ($missing.Count -gt 0) {
-		throw "$name has no $($missing -join ', ') column"
-	}
-	return $rows
-}
-
-function ConvertTo-LuaString([string]$text) {
-	$escaped = $text.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n')
-	return '"' + $escaped + '"'
-}
-
 # 1. The tables
-if (-not $From) {
-	New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-}
+$tables = Open-TableSource $From $Build $tableColumns
 try {
 	$itemGroups = @{} # item -> food or alchemy
 	$itemNames = @{}
-	foreach ($row in Read-Table "Item") {
+	foreach ($row in Read-Table $tables "Item") {
 		if ($row.ClassID -eq "0" -and $groups.ContainsKey($row.SubclassID)) {
 			$itemGroups[$row.ID] = $groups[$row.SubclassID]
 		}
 	}
-	foreach ($row in Read-Table "ItemSparse") {
+	foreach ($row in Read-Table $tables "ItemSparse") {
 		if ($itemGroups.ContainsKey($row.ID)) {
 			$itemNames[$row.ID] = $row.Display_lang
 		}
 	}
 	$itemEffects = @{}
-	foreach ($row in Read-Table "ItemEffect") {
+	foreach ($row in Read-Table $tables "ItemEffect") {
 		$itemEffects[$row.ID] = $row
 	}
 	# Group -> Use spell -> the names of the consumables that use it
 	$spells = @{ food = @{}; alchemy = @{}; misc = @{} }
 	$missingEffects = [System.Collections.Generic.List[string]]::new()
-	foreach ($row in Read-Table "ItemXItemEffect") {
+	foreach ($row in Read-Table $tables "ItemXItemEffect") {
 		$group = $itemGroups[$row.ItemID]
 		if (-not $group) {
 			continue
@@ -208,33 +174,14 @@ try {
 	}
 
 	$descriptions = @{}
-	foreach ($row in Read-Table "Spell") {
+	foreach ($row in Read-Table $tables "Spell") {
 		$descriptions[$row.ID] = $row.Description_lang
 	}
-	$spellEffects = @{} # spell -> effect index -> row
-	foreach ($row in Read-Table "SpellEffect") {
-		if ($row.DifficultyID -eq "0") {
-			if (-not $spellEffects.ContainsKey($row.SpellID)) {
-				$spellEffects[$row.SpellID] = @{}
-			}
-			$spellEffects[$row.SpellID][$row.EffectIndex] = $row
-		}
-	}
-	$durationsByIndex = @{}
-	foreach ($row in Read-Table "SpellDuration") {
-		$durationsByIndex[$row.ID] = [int]$row.Duration
-	}
-	$durations = @{} # spell -> milliseconds
-	foreach ($row in Read-Table "SpellMisc") {
-		if ($row.DifficultyID -eq "0" -and $durationsByIndex.ContainsKey($row.DurationIndex)) {
-			$durations[$row.SpellID] = $durationsByIndex[$row.DurationIndex]
-		}
-	}
+	$spellEffects = Read-SpellEffects $tables
+	$durations = Read-SpellDurations $tables
 }
 finally {
-	if (-not $From) {
-		Remove-Item -Recurse -Force $downloads -ErrorAction SilentlyContinue
-	}
+	Close-TableSource $tables
 }
 
 $problems = @()
@@ -261,23 +208,6 @@ foreach ($spell in @($spells.misc.Keys)) {
 	if ($spells.food.ContainsKey($spell) -or $spells.alchemy.ContainsKey($spell)) {
 		$spells.misc.Remove($spell)
 	}
-}
-
-function Get-Effect([string]$spell, [string]$index) {
-	$effects = $spellEffects[$spell]
-	$effect = if ($effects -and $index) { $effects[[string]([int]$index - 1)] }
-	if (-not $effect) {
-		throw [SkipSpell]::new("spell $spell has no effect $index")
-	}
-	return $effect
-}
-
-function Get-BasePoints($effect) {
-	$points = [double]$effect.EffectBasePointsF
-	if ($points -ne [math]::Floor($points)) {
-		throw [SkipSpell]::new("spell $($effect.SpellID) has fractional base points")
-	}
-	return [int]$points
 }
 
 # A spell's description with the descriptions it includes ($@spelldesc435) written out, and every variable
@@ -311,7 +241,7 @@ function Resolve-Formula([string]$token) {
 	if ($points.Count -ne 1 -or $others.Count -gt 0) {
 		throw [SkipSpell]::new("formula $token")
 	}
-	$effect = Get-Effect $points[0].Groups[1].Value $points[0].Groups[3].Value
+	$effect = Get-Effect $spellEffects $points[0].Groups[1].Value $points[0].Groups[3].Value
 	if (-not $pointAuras.ContainsKey($effect.EffectAura)) {
 		throw [SkipSpell]::new("formula $token on aura $($effect.EffectAura)")
 	}
@@ -364,13 +294,13 @@ function Resolve-Value([string]$token, [string]$unit = "") {
 			return @{ number = $duration.number }
 		}
 		"s" {
-			return @{ number = Get-BasePoints (Get-Effect $spell $index) }
+			return @{ number = Get-BasePoints (Get-Effect $spellEffects $spell $index) }
 		}
 		"t" {
-			return @{ number = [int](Get-Effect $spell $index).EffectAuraPeriod / 1000 }
+			return @{ number = [int](Get-Effect $spellEffects $spell $index).EffectAuraPeriod / 1000 }
 		}
 		"o" {
-			$effect = Get-Effect $spell $index
+			$effect = Get-Effect $spellEffects $spell $index
 			if ($pointAuras.ContainsKey($effect.EffectAura)) {
 				return @{ amount = Get-BasePoints $effect; stat = $pointAuras[$effect.EffectAura] }
 			}
@@ -398,7 +328,7 @@ function Convert-Food([string]$spell) {
 	$text = Expand-Description $spell
 	$experience = $null
 	if ($text.Contains($experienceMark)) {
-		$experience = Get-BasePoints (Get-Effect $experienceSpell 1)
+		$experience = Get-BasePoints (Get-Effect $spellEffects $experienceSpell 1)
 		$text = $text.Replace($experienceMark, "")
 	}
 	$text = Get-PlainText $text
@@ -666,27 +596,6 @@ function Convert-Alchemy([string]$spell) {
 	return [ordered]@{ numbers = $numbers; lines = $lines }
 }
 
-function ConvertTo-LuaValue($value) {
-	if ($value -is [bool]) {
-		return $value.ToString().ToLower()
-	}
-	if ($value -is [string]) {
-		return ConvertTo-LuaString $value
-	}
-	return [string]$value
-}
-
-function ConvertTo-LuaTable($entries) {
-	# Unset and false fields are left out
-	$fields = foreach ($key in $entries.Keys) {
-		$field = $entries[$key]
-		if ($null -ne $field -and -not ($field -is [bool] -and -not $field)) {
-			"$key = $(ConvertTo-LuaValue $field)"
-		}
-	}
-	return "{ " + ($fields -join ", ") + " }"
-}
-
 # 2. Every Use spell, converted or with why it keeps its text
 function Convert-Group([string]$group, [scriptblock]$Convert) {
 	$converted = [System.Collections.Generic.List[object]]::new()
@@ -770,22 +679,17 @@ foreach ($result in $results) {
 	if ($converted.Count -eq 0) {
 		throw "No $($result.group) spell could be converted, so $($result.output) and the other files are left as they are"
 	}
-	$previous = @()
-	if (Test-Path $result.output) {
-		$previous = @(Select-String -Path $result.output -Pattern '^\s*\[(\d+)\] = \{' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+	$removals = @{
+		Previous = Get-GeneratedSpells $result.output
+		Current = @($converted | ForEach-Object { $_.spell })
+		Label = $result.group
+		Entries = "$($result.group) spells"
+		Reasons = $result.skipped
+		Gone = "(no longer a $($result.group) Use spell)"
+		Kept = "$($result.output) and the other files are left as they are"
+		AcceptRemovals = $AcceptRemovals
 	}
-	$current = @($converted | ForEach-Object { $_.spell })
-	$removed = @($previous | Where-Object { $current -notcontains $_ })
-	foreach ($spell in @($current | Where-Object { $previous -notcontains $_ })) {
-		Write-Output "  added $($result.group) $spell"
-	}
-	foreach ($spell in $removed) {
-		$reason = if ($result.skipped.Contains($spell)) { $result.skipped[$spell] } else { "(no longer a $($result.group) Use spell)" }
-		Write-Output "  removed $($result.group) $spell $reason"
-	}
-	if ($removed.Count -gt 0 -and -not $AcceptRemovals) {
-		throw "$($removed.Count) $($result.group) spells would be removed, so $($result.output) and the other files are left as they are. Run again with -AcceptRemovals if that is expected."
-	}
+	Assert-NoRemovals @removals
 }
 
 foreach ($result in $results) {
@@ -799,28 +703,19 @@ foreach ($result in $results) {
 	}
 	$lines.Add("ns.$($result.table) = {")
 	foreach ($entry in $result.converted) {
-		$names, $data = $entry.names, $entry.data
+		$names = $entry.names
 		$shown = if ($names.Count -gt 3) { ($names[0..2] -join ", ") + ", …" } else { $names -join ", " }
 		if ($shown) {
 			$lines.Add("`t-- $shown")
 		}
-		$fields = [System.Collections.Generic.List[string]]::new()
-		$fields.Add("numbers = { " + ($data.numbers -join ", ") + " }")
-		$fields.Add("lines = { " + (($data.lines | ForEach-Object { ConvertTo-LuaTable $_ }) -join ", ") + " }")
-		if ($null -ne $data.experience) {
-			$fields.Add("experience = $($data.experience)")
-		}
-		$lines.Add("`t[$($entry.spell)] = { " + ($fields -join ", ") + " },")
+		# numbers, lines and the experience, when the line has it
+		$lines.Add("`t[$($entry.spell)] = $(ConvertTo-LuaTable $entry.data),")
 	}
 	$lines.Add("}")
 
-	[System.IO.File]::WriteAllText($result.output, ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
-	if (Get-Command stylua -ErrorAction SilentlyContinue) {
-		stylua --config-path (Join-Path $root "stylua.toml") $result.output
-	}
 	Write-Output ("{0} {1} spells, {2} left with their original text:" -f $result.converted.Count, $result.group, $result.skipped.Count)
 	foreach ($spell in $result.skipped.Keys) {
 		Write-Output "  $spell $($result.skipped[$spell])"
 	}
-	Write-Output "Wrote $($result.output)"
+	Write-GeneratedFile $result.output $lines
 }

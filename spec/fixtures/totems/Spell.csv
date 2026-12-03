@@ -1,0 +1,12 @@
+ID,NameSubtext_lang,Description_lang
+3599,Rank 1,Summons a Searing Totem with $s1 health at your feet for $d that repeatedly attacks an enemy within $3606r yards for $3606s1 Fire damage.
+5394,Rank 1,Summons a Healing Stream Totem with $s1 health at the feet of the caster for $d that heals group members within $5672a1 yards for $5672s1 every $5672t1 seconds.
+5675,Rank 1,Summons a Mana Spring Totem with $s1 health at the feet of the caster for $d that restores $5677s1 mana every $5677t1 seconds to group members within $5677a1 yards.
+8071,Rank 1,"Summons a Stoneskin Totem with $s1 health at the feet of the caster.  The totem protects party members within $8072a1 yards, reducing Physical damage taken by $8072s1.  Lasts $d."
+8075,Rank 1,Summons a Strength of Earth Totem with $s1 health at the feet of the caster.  The totem increases the strength of party or raid members within $8076a1 yards by $8076s1.  Lasts $d.
+8143,,"Summons a Tremor Totem with $s1 health at the feet of the caster that shakes the ground around it, removing Fear, Charm and Sleep effects from party members within $8146a1 yards.  Lasts $d."
+8184,Rank 1,Summons a Fire Resistance Totem with $s1 health at the feet of the caster for $d that increases the fire resistance of party or raid members within $8185a1 yards by $8185s1.
+8227,Rank 1,"Summons a Flametongue Totem with $s1 health at the feet of the caster. The totem enchants all party or raid members' main-hand weapons with fire if they are within $8230a1 yards. Each hit causes ${$8253m1/77*$<mult>-1} to ${$8253M1/25*$<mult>} additional Fire damage, based on the speed of the weapon. Slower weapons cause more fire damage per swing. Lasts $d."
+8512,Rank 1,Summons a Windfury Totem with $s1 health at the feet of the caster. The totem enhances the melee attacks of all party or raid members within $8515a1 yards.  Each main hand hit has a 20% chance of granting the attacker $8516s2 extra attack with ${$8516m1*$<mult>} extra melee attack power. Lasts $d.
+15107,Rank 1,"Summons a Windwall Totem with $s1 health at the feet of the caster.  The totem protects party members within $15108a1 yards, reducing ranged damage taken by $15108s1.  Lasts $d."
+16190,Rank 1,Summons a Mana Tide Totem with $s1 health at the feet of the caster for ${$d-1} sec that restores $16191s1 mana every $16191t1 seconds to group members within $16191a1 yards.

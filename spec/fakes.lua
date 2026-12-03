@@ -450,6 +450,13 @@ function Frame:RefreshData()
 	end
 end
 
+-- Like GameTooltipDataMixin:RefreshDataNextUpdate: schedules a rebuild for Blizzard's secure OnUpdate; in specs
+-- it runs right away so callers can inspect the rebuilt lines, and counts calls in refreshNextUpdateCount.
+function Frame:RefreshDataNextUpdate()
+	self.refreshNextUpdateCount = self.refreshNextUpdateCount + 1
+	self:RefreshData()
+end
+
 -- Like CreateFrame: named frames also become globals of the world's environment, and "$parent" in a name is the
 -- parent's name
 function fakes.NewFrame(wow, frameType, name, parent, template)
@@ -467,6 +474,7 @@ function fakes.NewFrame(wow, frameType, name, parent, template)
 		points = {},
 		shown = frameType ~= "GameTooltip",
 		refreshCount = 0,
+		refreshNextUpdateCount = 0,
 	}, FrameMeta)
 	if frameType == "GameTooltip" then
 		frame.lines = {}
@@ -516,6 +524,15 @@ function fakes.ShowItem(wow, tooltip, owner, anchorType, data)
 	tooltip:ProcessInfo({ tooltipData = data })
 end
 
+-- Fills a tooltip from spell or active-totem data, optionally with getterName / getterArgs (as SetTraitEntry or
+-- SetTotem sets on the tooltip info). `data` defaults to a spell without lines.
+function fakes.ShowSpell(wow, tooltip, owner, anchorType, data, getterName, getterArgs)
+	data = data or {}
+	data.type = data.type or wow.env.Enum.TooltipDataType.Spell
+	tooltip:SetOwner(owner, anchorType)
+	tooltip:ProcessInfo({ tooltipData = data, getterName = getterName, getterArgs = getterArgs })
+end
+
 -- Appends item data to a shown tooltip, after its lines, like Blizzard's comparison tooltips and AppendInfo
 function fakes.AppendItem(wow, tooltip, data)
 	data.type = data.type or wow.env.Enum.TooltipDataType.Item
@@ -559,6 +576,8 @@ function fakes.NewWoW(options)
 		frames = {},
 		items = {}, -- link -> GetItemStats result
 		guids = {}, -- guid -> link
+		totems = {}, -- slot -> { haveTotem, name, start, duration, icon, modRate, spellID }
+		inCombat = false,
 		keysDown = {}, -- "CTRL" / "ALT" / "SHIFT" -> true
 		secretTexts = {}, -- text -> true: issecretvalue reports it as a secret
 		cursor = { 0, 0 },
@@ -578,17 +597,23 @@ function fakes.NewWoW(options)
 	-- Addon code reads client strings through _G, which must be this world
 	env._G = env
 	if locale == "esES" then
-		for name, value in pairs(fakes.LocaleStrings("esES")) do
+		local esStrings = fakes.LocaleStrings("esES")
+		for name, value in pairs(esStrings) do
 			env[name] = value
 		end
 		for name, value in pairs(fakes.ES_CLIENT_STRINGS) do
 			env[name] = value
 		end
-		-- Not GlobalStrings: the client gives the first as the Well Fed spell's name, and has no text of its own
+		-- Not GlobalStrings: the client gives spell names through C_Spell.GetSpellName, and has no text of its own
 		-- for the others
 		env.WELL_FED = nil
 		env.KILL_EXPERIENCE = nil
 		env.DRUNK = nil
+		for name in pairs(esStrings) do
+			if name:find("^TOTEM_") then
+				env[name] = nil
+			end
+		end
 	elseif russian then
 		for name, value in pairs(client.strings) do
 			env[name] = value
@@ -634,8 +659,37 @@ function fakes.NewWoW(options)
 		env.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
 		env.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
 	end
-	-- Spell names: wow.spellNames[spellID]. 19705 is a Well Fed buff.
-	wow.spellNames = { [19705] = english and "Well Fed" or russian and client.wellFed or "Bien alimentado" }
+	-- Spell names: wow.spellNames[spellID]. 19705 is Well Fed; the others are the Shaman totems in the preview accordion.
+	local esStrings = locale == "esES" and fakes.LocaleStrings("esES")
+	wow.spellNames = russian and client.spellNames
+		or english and {
+			[19705] = "Well Fed",
+			[8075] = "Strength of Earth Totem",
+			[8071] = "Stoneskin Totem",
+			[8181] = "Frost Resistance Totem",
+			[8227] = "Flametongue Totem",
+			[8184] = "Fire Resistance Totem",
+			[5394] = "Healing Stream Totem",
+			[5675] = "Mana Spring Totem",
+			[8835] = "Grace of Air Totem",
+			[10595] = "Nature Resistance Totem",
+			[15107] = "Windwall Totem",
+			[8512] = "Windfury Totem",
+		}
+		or {
+			[19705] = "Bien alimentado",
+			[8075] = esStrings.TOTEM_STRENGTH,
+			[8071] = esStrings.TOTEM_PHYSICAL_DAMAGE,
+			[8181] = esStrings.TOTEM_FROST_RESISTANCE,
+			[8227] = esStrings.TOTEM_FIRE_DAMAGE,
+			[8184] = esStrings.TOTEM_FIRE_RESISTANCE,
+			[5394] = esStrings.TOTEM_HP5,
+			[5675] = esStrings.TOTEM_MP5,
+			[8835] = esStrings.TOTEM_AGILITY,
+			[10595] = esStrings.TOTEM_NATURE_RESISTANCE,
+			[15107] = esStrings.TOTEM_RANGED_DAMAGE,
+			[8512] = esStrings.TOTEM_WINDFURY,
+		}
 	env.C_Spell = {
 		GetSpellName = function(spellID)
 			return wow.spellNames[spellID]
@@ -664,8 +718,8 @@ function fakes.NewWoW(options)
 		}
 
 	env.Enum = {
-		TooltipDataType = { Item = 0, Spell = 1, Unit = 2 },
-		TooltipDataLineType = { None = 0, ItemSpellTriggerOnUse = 44 },
+		TooltipDataType = { Item = 0, Spell = 1, Unit = 2, Totem = 18 },
+		TooltipDataLineType = { None = 0, SpellDescription = 34, ItemSpellTriggerOnUse = 44 },
 	}
 	env.NORMAL_FONT_COLOR = fakes.Color(1, 0.82, 0)
 	env.SOUNDKIT = { IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, IG_CHARACTER_INFO_TAB = 841 }
@@ -797,6 +851,22 @@ function fakes.NewWoW(options)
 	end
 	env.IsShiftKeyDown = function()
 		return wow.keysDown.SHIFT == true
+	end
+	env.GetTotemInfo = function(slot)
+		local totem = wow.totems[slot]
+		if not totem then
+			return false, "", 0, 0, nil, 1, nil
+		end
+		return totem.haveTotem ~= false,
+			totem.name or "",
+			totem.start or 0,
+			totem.duration or 0,
+			totem.icon,
+			totem.modRate or 1,
+			totem.spellID
+	end
+	env.InCombatLockdown = function()
+		return wow.inCombat == true
 	end
 	env.GetCursorPosition = function()
 		return wow.cursor[1], wow.cursor[2]

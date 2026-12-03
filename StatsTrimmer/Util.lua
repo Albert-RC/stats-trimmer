@@ -87,27 +87,54 @@ ns.ENGLISH_NAMES = {
 	ARMOR = "armor",
 	-- Not a GlobalString: the experience bonus buff's own words (Locales.lua)
 	KILL_EXPERIENCE = "experience gained from kills",
+	RESISTANCE2_NAME = "fire resistance",
+	RESISTANCE3_NAME = "nature resistance",
+	RESISTANCE4_NAME = "frost resistance",
+	ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT = "physical damage",
+	RANGED_DAMAGE_TOOLTIP = "ranged damage",
+	ITEM_MOD_MELEE_ATTACK_POWER_SHORT = "melee attack power",
+	EXTRA_ATTACKS = "extra attacks",
+	PARTY = "party",
+	RAID = "raid",
 }
 
--- A compact line's text, in English or with the client's stat name: "+10 spell damage", "+1% golpe".
--- Always "+": the line shows what the item adds to the stat, like Blizzard's item comparison. The "up to"
--- of the original wording is how much of it each spell gets, not the stat itself.
-function ns.FormatLine(value, percent, name)
-	return ("+%s%s %s"):format(value, percent and "%" or "", name)
+-- Rounds `value` to one decimal place, dropping a trailing ".0": 25 -> "25", 27.5 -> "27.5", 483.3333 -> "483.3"
+function ns.RoundOneDecimal(value)
+	return (("%.1f"):format(math.floor(value * 10 + 0.5) / 10):gsub("%.0$", ""))
 end
 
--- The words of a consumable line's details in the addon's own English, by the name of Blizzard's (see
--- FormatDetails): Blizzard's enUS ones. They are the last resort, when a language lacks Blizzard's.
+-- A compact line's text, in English or with the client's stat name: "+10 spell damage", "+1% golpe",
+-- "-30 physical damage". Always "+" unless `minus` is set: the line shows what the item or totem adds to the
+-- stat (or subtracts, for damage reduction totems), like Blizzard's item comparison. The "up to" of the
+-- original wording is how much of it each spell gets, not the stat itself.
+function ns.FormatLine(value, percent, name, minus)
+	return ("%s%s%s %s"):format(minus and "-" or "+", value, percent and "%" or "", name)
+end
+
+-- The words of a consumable or totem line's details in the addon's own English, by the name of Blizzard's (see
+-- FormatDetails and FormatMeta): Blizzard's enUS ones. They are the last resort, when a language lacks Blizzard's.
 local ENGLISH_DETAILS = {
 	INT_SPELL_DURATION_SEC = "%d sec",
 	INT_SPELL_DURATION_MIN = "%d min",
 	INT_SPELL_DURATION_HOURS = "%d |4hour:hrs;",
 	WELL_FED = "well fed",
 	DRUNK = "and gets you drunk to boot!",
+	HP_TEMPLATE = "%d health",
+	PARTY = "Party",
+	RAID = "Raid",
+	SPELL_RANGE = "%s yd range",
 }
 
 local function EnglishDetail(name)
 	return ENGLISH_DETAILS[name]
+end
+
+-- What precedes a proc line's stat ("20%: "), or "" for lines without a proc chance
+function ns.FormatPrefix(details)
+	if not (details and details.procChance) then
+		return ""
+	end
+	return ("%s%%: "):format(details.procChance)
 end
 
 -- The text with Blizzard's plural escapes in their form for `amount`: "|4hour:hrs;" is "hour" for 1 and "hrs"
@@ -119,17 +146,46 @@ function ns.ResolvePlural(text, amount)
 	return resolved
 end
 
--- A duration in Blizzard's format for it ("%d sec", "%d |4hour:hrs;")
+-- A duration in Blizzard's format for it ("%d sec", "%d min", "%d |4hour:hrs;")
 local function FormatDuration(format, amount)
 	return ns.ResolvePlural((format:gsub("%%d", tostring(amount), 1)), amount)
 end
 
--- How long a restore or a potion, elixir or flask lasts, by its unit: the detail and Blizzard's format for it
+-- How long a restore, consumable or totem lasts, by its unit: the detail and Blizzard's format for it
 local DURATIONS = {
 	{ "seconds", "INT_SPELL_DURATION_SEC" },
 	{ "minutes", "INT_SPELL_DURATION_MIN" },
 	{ "hours", "INT_SPELL_DURATION_HOURS" },
 }
+
+-- Formats a distance from Blizzard's SPELL_RANGE ("%s yd range" -> "30 yd", "Alcance de %s m" -> "30 m"),
+-- stripping any trailing period on the unit ("m." -> "m")
+local function FormatYards(rangeFormat, yards)
+	local unit = rangeFormat and rangeFormat:match("%%s%s*(%S+)")
+	return unit and ("%d %s"):format(yards, (unit:gsub("%.$", "")))
+end
+
+-- Formats a standalone totem metadata line: health ("5 health"/"5 p. de salud"), scope ("Raid"/"Banda"), range
+-- ("30 yd"/"30 m") or duration ("5 min", "12 sec"/"12 s"). nil when GetText lacks a word it needs.
+function ns.FormatMeta(meta, GetText)
+	if meta.health then
+		local format = GetText("HP_TEMPLATE")
+		return format and (format:gsub("%%d", tostring(meta.health), 1))
+	end
+	if meta.scope then
+		return GetText(meta.scope)
+	end
+	if meta.yards then
+		return FormatYards(GetText("SPELL_RANGE"), meta.yards)
+	end
+	for _, duration in ipairs(DURATIONS) do
+		local unit, formatName = unpack(duration)
+		if meta[unit] then
+			local format = GetText(formatName)
+			return format and FormatDuration(format, meta[unit])
+		end
+	end
+end
 
 -- How long a restore takes or a consumable lasts, " (24 sec)", or a Well Fed buff, " (well fed, 15 min)", or "" for
 -- details without one. nil when GetText lacks a word it needs.
@@ -175,12 +231,14 @@ end
 
 -- A compact line. `text` is the English line; `value`, `percent`, `details` and the stat keys in `stats` let
 -- ns.LocalizeLines rebuild it with Blizzard's names. Without `stats`, `name` reads the same in every language
--- (MP5, HP5) and only `details` are translated. `details` are a consumable line's (see FormatDetails). `kind`
--- picks its color (ns.COLOR_KINDS); unknown kinds keep the original line color.
+-- (MP5, HP5) and only `details` are translated. `details` are a consumable or proc line's (see FormatPrefix and
+-- FormatDetails). `kind` picks its color (ns.COLOR_KINDS); unknown kinds keep the original line color.
 function ns.CompactLine(kind, value, name, stats, percent, details)
 	return {
 		kind = kind,
-		text = ns.FormatLine(value, percent, name) .. ns.FormatDetails(details, EnglishDetail),
+		text = ns.FormatPrefix(details)
+			.. ns.FormatLine(value, percent, name, details and details.minus)
+			.. ns.FormatDetails(details, EnglishDetail),
 		value = value,
 		percent = percent,
 		name = name,
@@ -192,4 +250,24 @@ end
 -- A compact line for one stat (`key`), named with the addon's English for it (ENGLISH_NAMES)
 function ns.StatLine(kind, value, key, percent, details)
 	return ns.CompactLine(kind, value, ns.ENGLISH_NAMES[key], { key }, percent, details)
+end
+
+-- A standalone totem metadata line ("5 health", "Raid", "30 yd", "5 min"), localized by ns.LocalizeLines
+function ns.MetaLine(kind, meta)
+	return {
+		kind = kind,
+		text = ns.FormatMeta(meta, EnglishDetail),
+		meta = meta,
+	}
+end
+
+-- Appends a totem's health, scope (colored with totemRaid / totemParty), range and duration as separate lines;
+-- health, range and duration keep Blizzard's default spell color (kind = nil).
+function ns.AppendTotemLines(lines, health, scope, yards, minutes, seconds)
+	local scopeKind = scope == "RAID" and "totemRaid" or "totemParty"
+	table.insert(lines, ns.MetaLine(nil, { health = health }))
+	table.insert(lines, ns.MetaLine(scopeKind, { scope = scope }))
+	table.insert(lines, ns.MetaLine(nil, { yards = yards }))
+	table.insert(lines, ns.MetaLine(nil, { minutes = minutes, seconds = seconds }))
+	return lines
 end

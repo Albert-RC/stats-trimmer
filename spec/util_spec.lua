@@ -65,10 +65,96 @@ describe("GetOnlyPercent", function()
 	end)
 end)
 
+describe("RoundOneDecimal", function()
+	it("drops .0 for exact integers and rounds fractions to one decimal place", function()
+		assert.are.equal("0", ns.RoundOneDecimal(0))
+		assert.are.equal("25", ns.RoundOneDecimal(25))
+		assert.are.equal("27.5", ns.RoundOneDecimal(27.5))
+		assert.are.equal("146.7", ns.RoundOneDecimal(88 * 5 / 3))
+		assert.are.equal("483.3", ns.RoundOneDecimal(290 * 5 / 3))
+		assert.are.equal("1.1", ns.RoundOneDecimal(1.05))
+		assert.are.equal("1", ns.RoundOneDecimal(1.04))
+	end)
+end)
+
+describe("FormatLine", function()
+	it("prefixes values with +, or - when minus is set", function()
+		assert.are.equal("+10 spell damage", ns.FormatLine(10, false, "spell damage"))
+		assert.are.equal("+1% hit", ns.FormatLine(1, true, "hit"))
+		assert.are.equal("-30 physical damage", ns.FormatLine(30, false, "physical damage", true))
+	end)
+end)
+
+describe("FormatPrefix", function()
+	it("is empty without a procChance", function()
+		assert.are.equal("", ns.FormatPrefix(nil))
+		assert.are.equal("", ns.FormatPrefix({ minus = true }))
+	end)
+
+	it("formats a proc chance prefix", function()
+		assert.are.equal("20%: ", ns.FormatPrefix({ procChance = 20 }))
+	end)
+end)
+
+describe("FormatMeta", function()
+	local function Spanish(name)
+		return ({
+			HP_TEMPLATE = "%d p. de salud",
+			PARTY = "Grupo",
+			RAID = "Banda",
+			SPELL_RANGE = "alcance de %s m",
+			INT_SPELL_DURATION_MIN = "%d min",
+			INT_SPELL_DURATION_SEC = "%d s",
+		})[name]
+	end
+
+	it("formats health, scope, range and abbreviated duration with GetText", function()
+		assert.are.equal("5 p. de salud", ns.FormatMeta({ health = 5 }, Spanish))
+		assert.are.equal(
+			"salute 5",
+			ns.FormatMeta({ health = 5 }, function(name)
+				return ({ HP_TEMPLATE = "salute %d" })[name]
+			end)
+		)
+		assert.are.equal("Banda", ns.FormatMeta({ scope = "RAID" }, Spanish))
+		assert.are.equal("Grupo", ns.FormatMeta({ scope = "PARTY" }, Spanish))
+		assert.are.equal("30 m", ns.FormatMeta({ yards = 30 }, Spanish))
+		assert.are.equal("5 min", ns.FormatMeta({ minutes = 5 }, Spanish))
+		assert.are.equal("12 s", ns.FormatMeta({ seconds = 12 }, Spanish))
+	end)
+
+	it("strips a trailing dot from SPELL_RANGE's unit (frFR, ruRU)", function()
+		local function French(name)
+			return ({ SPELL_RANGE = "portée de %s m." })[name]
+		end
+		assert.are.equal("30 m", ns.FormatMeta({ yards = 30 }, French))
+		local function Russian(name)
+			return ({ SPELL_RANGE = "радиус действия: %s м." })[name]
+		end
+		assert.are.equal("30 м", ns.FormatMeta({ yards = 30 }, Russian))
+	end)
+
+	it("returns nil when a needed string is missing or has no unit", function()
+		assert.is_nil(ns.FormatMeta({ health = 5 }, function() end))
+		assert.is_nil(ns.FormatMeta({ scope = "RAID" }, function() end))
+		assert.is_nil(ns.FormatMeta({ yards = 30 }, function() end))
+		assert.is_nil(ns.FormatMeta({ yards = 30 }, function()
+			return "%s"
+		end))
+		assert.is_nil(ns.FormatMeta({ minutes = 5 }, function() end))
+		assert.is_nil(ns.FormatMeta({ seconds = 12 }, function() end))
+		assert.is_nil(ns.FormatMeta({}, Spanish))
+	end)
+end)
+
 describe("FormatDetails", function()
 	-- Blizzard's esES words, as Locales.lua bundles them
 	local function Spanish(name)
-		return ({ INT_SPELL_DURATION_SEC = "%d s", INT_SPELL_DURATION_MIN = "%d min", WELL_FED = "bien alimentado" })[name]
+		return ({
+			INT_SPELL_DURATION_SEC = "%d s",
+			INT_SPELL_DURATION_MIN = "%d min",
+			WELL_FED = "bien alimentado",
+		})[name]
 	end
 
 	it("is empty without details", function()
@@ -154,7 +240,7 @@ describe("ENGLISH_NAMES", function()
 end)
 
 describe("CompactLine", function()
-	it("writes the English line, with a food line's details", function()
+	it("writes the English line, with consumable and proc/minus details", function()
 		assert.are.equal("+4 attack power", ns.CompactLine("attackPower", 4, "attack power").text)
 		assert.are.equal(
 			"+530 health (24 sec)",
@@ -165,5 +251,58 @@ describe("CompactLine", function()
 		local rate = ns.CompactLine("health", 2, "health", nil, true, { perSecond = true, seconds = 25 })
 		assert.are.equal("+2% health/s (25 sec)", rate.text)
 		assert.are.equal("+1200 health (2 hrs)", ns.CompactLine("health", 1200, "health", nil, nil, { hours = 2 }).text)
+		local stoneskin = ns.CompactLine(
+			"totemPhysicalDamage",
+			30,
+			"physical damage",
+			{ "ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT" },
+			false,
+			{ minus = true }
+		)
+		assert.are.equal("-30 physical damage", stoneskin.text)
+		local windfuryProc = ns.CompactLine(
+			"totemWindfury",
+			1,
+			"extra attacks",
+			{ "EXTRA_ATTACKS" },
+			false,
+			{ procChance = 20 }
+		)
+		assert.are.equal("20%: +1 extra attacks", windfuryProc.text)
+	end)
+end)
+
+describe("MetaLine and AppendTotemLines", function()
+	it("creates standalone totem metadata lines in English", function()
+		assert.are.same({ text = "5 health", meta = { health = 5 } }, ns.MetaLine(nil, { health = 5 }))
+		assert.are.same(
+			{ kind = "totemRaid", text = "Raid", meta = { scope = "RAID" } },
+			ns.MetaLine("totemRaid", { scope = "RAID" })
+		)
+		assert.are.same(
+			{ kind = "totemParty", text = "Party", meta = { scope = "PARTY" } },
+			ns.MetaLine("totemParty", { scope = "PARTY" })
+		)
+		assert.are.same({ text = "30 yd", meta = { yards = 30 } }, ns.MetaLine(nil, { yards = 30 }))
+		assert.are.same({ text = "5 min", meta = { minutes = 5 } }, ns.MetaLine(nil, { minutes = 5 }))
+		assert.are.same({ text = "12 sec", meta = { seconds = 12 } }, ns.MetaLine(nil, { seconds = 12 }))
+	end)
+
+	it("appends health, scope with totemRaid / totemParty, range and duration (kind = nil for non-scope)", function()
+		local raidLines = ns.AppendTotemLines({}, 5, "RAID", 30, 5, nil)
+		assert.are.same({
+			{ text = "5 health", meta = { health = 5 } },
+			{ kind = "totemRaid", text = "Raid", meta = { scope = "RAID" } },
+			{ text = "30 yd", meta = { yards = 30 } },
+			{ text = "5 min", meta = { minutes = 5 } },
+		}, raidLines)
+
+		local partyLines = ns.AppendTotemLines({}, 5, "PARTY", 40, nil, 12)
+		assert.are.same({
+			{ text = "5 health", meta = { health = 5 } },
+			{ kind = "totemParty", text = "Party", meta = { scope = "PARTY" } },
+			{ text = "40 yd", meta = { yards = 40 } },
+			{ text = "12 sec", meta = { seconds = 12 } },
+		}, partyLines)
 	end)
 end)

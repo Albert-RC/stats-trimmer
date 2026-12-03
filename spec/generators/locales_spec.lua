@@ -58,6 +58,54 @@ describe("update-locales.ps1", function()
 		}, InEveryLanguage("MISCELLANEOUS"))
 	end)
 
+	it("names the totems tab and totem tooltip words from GlobalStrings", function()
+		assert.are.same({
+			enUS = "Totems",
+			deDE = "Totems",
+			esES = "Tótems",
+			esMX = "Tótems",
+			frFR = "Totems",
+			itIT = "Totem",
+			ptBR = "Totens",
+		}, InEveryLanguage("UNIT_NAME_FRIENDLY_TOTEMS"))
+		assert.are.same({
+			"Party",
+			"Raid",
+			"%s yd range",
+			"%d Health",
+			"Fire Resistance",
+			"Ranged Damage",
+			"Extra Attacks",
+		}, {
+			ns.LOCALE_STRINGS.enUS.PARTY,
+			ns.LOCALE_STRINGS.enUS.RAID,
+			ns.LOCALE_STRINGS.enUS.SPELL_RANGE,
+			ns.LOCALE_STRINGS.enUS.HP_TEMPLATE,
+			ns.LOCALE_STRINGS.enUS.RESISTANCE2_NAME,
+			ns.LOCALE_STRINGS.enUS.RANGED_DAMAGE_TOOLTIP,
+			ns.LOCALE_STRINGS.enUS.EXTRA_ATTACKS,
+		})
+		assert.are.same({
+			"Grupo",
+			"Banda",
+			"Alcance de %s m",
+			"%d p. de salud",
+			"%d p. de salud",
+			"Resistencia a Fuego",
+			"Daño a distancia",
+			"Ataques extra",
+		}, {
+			ns.LOCALE_STRINGS.esES.PARTY,
+			ns.LOCALE_STRINGS.esES.RAID,
+			ns.LOCALE_STRINGS.esES.SPELL_RANGE,
+			ns.LOCALE_STRINGS.esES.HP_TEMPLATE,
+			ns.LOCALE_STRINGS.esMX.HP_TEMPLATE,
+			ns.LOCALE_STRINGS.esES.RESISTANCE2_NAME,
+			ns.LOCALE_STRINGS.esES.RANGED_DAMAGE_TOOLTIP,
+			ns.LOCALE_STRINGS.esES.EXTRA_ATTACKS,
+		})
+	end)
+
 	it("names the Well Fed buff with its spell's name", function()
 		assert.are.same({
 			enUS = "Well Fed",
@@ -68,6 +116,36 @@ describe("update-locales.ps1", function()
 			itIT = "Ben Nutrito",
 			ptBR = "Bem Alimentado",
 		}, InEveryLanguage("WELL_FED"))
+	end)
+
+	it("bundles the four totem element names from GlobalStrings", function()
+		assert.are.same({
+			"Earth Totem",
+			"Fire Totem",
+			"Water Totem",
+			"Air Totem",
+		}, {
+			ns.LOCALE_STRINGS.enUS.BINDING_NAME_MULTICASTACTIONBUTTON1,
+			ns.LOCALE_STRINGS.enUS.BINDING_NAME_MULTICASTACTIONBUTTON2,
+			ns.LOCALE_STRINGS.enUS.BINDING_NAME_MULTICASTACTIONBUTTON3,
+			ns.LOCALE_STRINGS.enUS.BINDING_NAME_MULTICASTACTIONBUTTON4,
+		})
+		assert.are.same({
+			"Tótem de Tierra",
+			"Tótem de Fuego",
+			"Tótem de Agua",
+			"Tótem de Aire",
+		}, {
+			ns.LOCALE_STRINGS.esES.BINDING_NAME_MULTICASTACTIONBUTTON1,
+			ns.LOCALE_STRINGS.esES.BINDING_NAME_MULTICASTACTIONBUTTON2,
+			ns.LOCALE_STRINGS.esES.BINDING_NAME_MULTICASTACTIONBUTTON3,
+			ns.LOCALE_STRINGS.esES.BINDING_NAME_MULTICASTACTIONBUTTON4,
+		})
+		assert.are.equal("Тотем земли", client.strings.BINDING_NAME_MULTICASTACTIONBUTTON1)
+		assert.are.equal("Strength of Earth Totem", ns.LOCALE_STRINGS.enUS.TOTEM_STRENGTH)
+		assert.are.equal("Tótem Fuerza de la tierra", ns.LOCALE_STRINGS.esES.TOTEM_STRENGTH)
+		assert.is_nil(ns.LOCALE_STRINGS.itIT.TOTEM_AGILITY)
+		assert.are.equal("Тотем силы земли", client.spellNames[8075])
 	end)
 
 	it("bundles stat names and the window's strings, not the client's others", function()
@@ -105,6 +183,14 @@ describe("update-locales.ps1", function()
 			assert.are.equal("%d с.", strings.SECONDS_ABBR)
 			assert.are.equal("Русский", strings.LFG_LIST_LANGUAGE_RURU)
 			assert.are.equal("Урон от заклинаний", strings.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT)
+			assert.are.equal("Тотемы", strings.UNIT_NAME_FRIENDLY_TOTEMS)
+			assert.are.equal("Группа", strings.PARTY)
+			assert.are.equal("Рейд", strings.RAID)
+			assert.are.equal("Радиус действия: %s м.", strings.SPELL_RANGE)
+			assert.are.equal("Здоровье: %d", strings.HP_TEMPLATE)
+			assert.are.equal("Сопротивление огню", strings.RESISTANCE2_NAME)
+			assert.are.equal("Урон от атаки дальнего боя", strings.RANGED_DAMAGE_TOOLTIP)
+			assert.are.equal("Дополнит. атаки", strings.EXTRA_ATTACKS)
 			-- The client has no such text of its own
 			assert.is_nil(client.strings.KILL_EXPERIENCE)
 		end)

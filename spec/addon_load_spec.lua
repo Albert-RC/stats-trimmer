@@ -18,10 +18,12 @@ describe("Stats Trimmer load order", function()
 		end
 		assert.is_true(position["Util.lua"] < position["Rules.lua"])
 		assert.is_true(position["Util.lua"] < position["ConsumableRules.lua"])
+		assert.is_true(position["Util.lua"] < position["TotemRules.lua"])
 		assert.is_true(position["Rules.lua"] < position["ConsumableRules.lua"])
 		assert.is_true(position["Config.lua"] < position["FoodData.lua"])
 		assert.is_true(position["Config.lua"] < position["AlchemyData.lua"])
 		assert.is_true(position["Config.lua"] < position["MiscData.lua"])
+		assert.is_true(position["Config.lua"] < position["TotemData.lua"])
 		assert.is_true(position["Config.lua"] < position["Core.lua"])
 		assert.are.equal("Core.lua", files[#files])
 	end)
@@ -30,10 +32,11 @@ describe("Stats Trimmer load order", function()
 		local wow = fakes.NewWoW()
 		local ns = helpers.StartStatsTrimmer(wow)
 		assert.is_not_nil(ns.db)
-		assert.are.equal(2, #wow.preCalls)
+		assert.are.equal(3, #wow.preCalls)
 		assert.is_not_nil(ns.FOODS[435])
 		assert.is_not_nil(ns.ALCHEMY[17626])
 		assert.is_not_nil(ns.MISC[12174])
+		assert.is_not_nil(ns.TOTEMS[8075])
 		assert.is_not_nil(wow.env.StatsTrimmerMinimapButton)
 		assert.are.equal(1, #wow.categories)
 	end)
@@ -123,5 +126,22 @@ describe("Stats Trimmer load order", function()
 		assert.are.same({ "+530 salud (24 s)", "+1200 salud (2 h)" }, ShowConsumables(wow))
 		ns.ShowOptions()
 		assert.is_true(wow.env.StatsTrimmerOptionsFrame:IsShown())
+	end)
+
+	it("works without TotemData.lua and TotemRules.lua, which /reload doesn't load right after adding them", function()
+		local wow = fakes.NewWoW()
+		local without = { ["TotemData.lua"] = true, ["TotemRules.lua"] = true }
+		local ns = helpers.LoadAddon("StatsTrimmer", FilesBut(without), wow.env)
+		fakes.FireEvent(wow, "ADDON_LOADED", "StatsTrimmer")
+
+		local totemText = "Invoca un Tótem Fuerza de la tierra con 5 p. de salud. Aumenta 7 p. la fuerza en un "
+			.. "radio de 30 m. Dura 5 min."
+		fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+			id = 8075,
+			lines = { { leftText = totemText, type = wow.env.Enum.TooltipDataLineType.SpellDescription } },
+		})
+		assert.are.equal(totemText, wow.env.GameTooltip.lines[1].text)
+		ns.ShowOptions()
+		assert.are.equal("+53 fuerza", wow.env.StatsTrimmerTotemPreviewTooltip1.lines[2].text)
 	end)
 end)

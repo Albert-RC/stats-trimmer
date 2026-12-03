@@ -27,8 +27,10 @@ local function Setup(prepare, locale)
 		"FoodData.lua",
 		"AlchemyData.lua",
 		"MiscData.lua",
+		"TotemData.lua",
 		"Rules.lua",
 		"ConsumableRules.lua",
+		"TotemRules.lua",
 		"Localization.lua",
 		"Tooltip.lua",
 	}, wow.env)
@@ -53,10 +55,11 @@ describe("Tooltip line pre-call", function()
 		wow, ns, preCall = Setup()
 	end)
 
-	it("is registered for None lines, which is how Forever sends equip lines, and Use lines", function()
-		assert.are.equal(2, #wow.preCalls)
+	it("is registered for None lines, Use lines and SpellDescription lines", function()
+		assert.are.equal(3, #wow.preCalls)
 		assert.are.equal(wow.env.Enum.TooltipDataLineType.None, wow.preCalls[1].lineType)
 		assert.are.equal(wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse, wow.preCalls[2].lineType)
+		assert.are.equal(wow.env.Enum.TooltipDataLineType.SpellDescription, wow.preCalls[3].lineType)
 	end)
 
 	it("replaces an equip line with compact lines in the saved colors", function()
@@ -614,6 +617,205 @@ describe("Scroll and other consumable Use lines", function()
 	end)
 end)
 
+describe("Shaman totem spell descriptions", function()
+	local STR_ES = "Invoca un Tótem Fuerza de la tierra con 5 p. de salud a los pies del taumaturgo. El tótem "
+		.. "aumenta 53 p. la fuerza de los miembros del grupo o banda en un radio de 30 m. Dura 5 min."
+	local WF_ES = "Invoca un Tótem Viento Furioso con 5 p. de salud a los pies del taumaturgo. El tótem mejora "
+		.. "los ataques cuerpo a cuerpo de todos los miembros del grupo o banda en un radio de 30 m. Cada golpe "
+		.. "tiene un 20% de probabilidad de otorgar 1 ataque extra con 246 p. de poder de ataque cuerpo a cuerpo "
+		.. "extra. Dura 5 min."
+	local SKIN_ES = "Invoca un Tótem Piel de piedra con 5 p. de salud a los pies del taumaturgo. El tótem protege "
+		.. "a los miembros del grupo en un radio de 30 m, lo que reduce 30 p. el daño físico recibido. Dura 5 min."
+	local wow, ns, preCall
+
+	local function SpellLine(text, leftColor)
+		return {
+			leftText = text,
+			leftColor = leftColor or fakes.Color(1, 0.82, 0),
+			type = wow.env.Enum.TooltipDataLineType.SpellDescription,
+		}
+	end
+
+	local function ProcessSpell(text, spellID, leftColor, tooltip)
+		tooltip = tooltip or fakes.ItemTooltip(wow, { type = wow.env.Enum.TooltipDataType.Spell, id = spellID })
+		local consumed = preCall(tooltip, SpellLine(text, leftColor))
+		return consumed, tooltip.lines
+	end
+
+	local function Texts(lines)
+		local texts = {}
+		for _, line in ipairs(lines) do
+			table.insert(texts, line.text)
+		end
+		return texts
+	end
+
+	before_each(function()
+		wow, ns = Setup()
+		preCall = wow.preCalls[3].handler
+	end)
+
+	it(
+		"replaces a totem spell description with compact lines, coloring benefit and scope while keeping health, range and duration default",
+		function()
+			ns.db.colors.totemStrength = { r = 0.2, g = 0.7, b = 1 }
+			ns.db.colors.totemRaid = { r = 1, g = 0.4, b = 0 }
+			local consumed, lines = ProcessSpell(STR_ES, 25361)
+			assert.is_true(consumed)
+			assert.are.same({
+				{ text = "+53 fuerza", r = 0.2, g = 0.7, b = 1 },
+				{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
+				{ text = "Banda", r = 1, g = 0.4, b = 0 },
+				{ text = "30 m", r = 1, g = 0.82, b = 0 },
+				{ text = "5 min", r = 1, g = 0.82, b = 0 },
+			}, lines)
+
+			ns.db.colors.totemPhysicalDamage = { r = 0.8, g = 0.6, b = 0.4 }
+			ns.db.colors.totemParty = { r = 0.2, g = 0.9, b = 0.3 }
+			local skinConsumed, skinLines = ProcessSpell(SKIN_ES, 10408)
+			assert.is_true(skinConsumed)
+			assert.are.same({
+				{ text = "-30 daño físico", r = 0.8, g = 0.6, b = 0.4 },
+				{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
+				{ text = "Grupo", r = 0.2, g = 0.9, b = 0.3 },
+				{ text = "30 m", r = 1, g = 0.82, b = 0 },
+				{ text = "5 min", r = 1, g = 0.82, b = 0 },
+			}, skinLines)
+		end
+	)
+
+	it("follows the language setting (esES, enUS, deDE) and client strings (ruRU)", function()
+		assert.are.same({
+			"20%: +1 ataques extra",
+			"+246 poder de ataque cuerpo a cuerpo",
+			"5 p. de salud",
+			"Banda",
+			"30 m",
+			"5 min",
+		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+		ns.db.language = "enUS"
+		assert.are.same({
+			"20%: +1 extra attacks",
+			"+246 melee attack power",
+			"5 health",
+			"Raid",
+			"30 yd",
+			"5 min",
+		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+		ns.db.language = "deDE"
+		assert.are.same({
+			"20%: +1 Zusatzangriffe",
+			"+246 Nahkampfangriffskraft",
+			"5 Gesundheit",
+			"Schlachtzug",
+			"30 m",
+			"5 Min.",
+		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+
+		wow, ns = Setup(nil, "ruRU")
+		preCall = wow.preCalls[3].handler
+		local ruText =
+			"Призывает тотем силы земли с 5 ед. здоровья на 5 мин. Сила +53 в радиусе 30 м."
+		assert.are.same(
+			{ "+53 к силе", "здоровье: 5", "Рейд", "30 м", "5 мин" },
+			Texts(select(2, ProcessSpell(ruText, 25361)))
+		)
+	end)
+
+	it("falls back to the line's color or normal font color before settings are loaded", function()
+		ns.db = nil
+		local _, withColor = ProcessSpell(STR_ES, 25361, fakes.Color(0.3, 0.4, 0.5))
+		assert.are.same({
+			{ text = "+53 fuerza", r = 0.3, g = 0.4, b = 0.5 },
+			{ text = "5 p. de salud", r = 0.3, g = 0.4, b = 0.5 },
+			{ text = "Banda", r = 0.3, g = 0.4, b = 0.5 },
+			{ text = "30 m", r = 0.3, g = 0.4, b = 0.5 },
+			{ text = "5 min", r = 0.3, g = 0.4, b = 0.5 },
+		}, withColor)
+		local tooltip = fakes.ItemTooltip(wow, { type = wow.env.Enum.TooltipDataType.Spell, id = 25361 })
+		preCall(tooltip, { leftText = STR_ES, type = wow.env.Enum.TooltipDataLineType.SpellDescription })
+		assert.are.same({
+			{ text = "+53 fuerza", r = 1, g = 0.82, b = 0 },
+			{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
+			{ text = "Banda", r = 1, g = 0.82, b = 0 },
+			{ text = "30 m", r = 1, g = 0.82, b = 0 },
+			{ text = "5 min", r = 1, g = 0.82, b = 0 },
+		}, tooltip.lines)
+	end)
+
+	it("compacts an active totem tooltip using GetTotemInfo", function()
+		wow.totems[2] = { haveTotem = true, name = "Tótem Piel de piedra", spellID = 10408 }
+		fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+			type = wow.env.Enum.TooltipDataType.Totem,
+			lines = { { leftText = "Tótem Piel de piedra" }, SpellLine(SKIN_ES) },
+		}, "GetTotem", { 2 })
+		assert.are.same(
+			{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
+			Texts(wow.env.GameTooltip.lines)
+		)
+	end)
+
+	describe("leaves the line alone", function()
+		local function AssertUntouched(consumed, lines)
+			assert.is_false(consumed)
+			assert.are.same({}, lines)
+		end
+
+		it("while the totems tab's checkbox is cleared, but not another tab's", function()
+			ns.db.disabledTabs.totems = true
+			AssertUntouched(ProcessSpell(STR_ES, 25361))
+			ns.db.disabledTabs = { misc = true }
+			assert.is_true((ProcessSpell(STR_ES, 25361)))
+		end)
+
+		it("while the original text key is held", function()
+			wow.keysDown.CTRL = true
+			AssertUntouched(ProcessSpell(STR_ES, 25361))
+		end)
+
+		it("when the spell ID or text is a secret", function()
+			wow.secretTexts[25361] = true
+			AssertUntouched(ProcessSpell(STR_ES, 25361))
+			wow.secretTexts[25361] = nil
+			wow.secretTexts[STR_ES] = true
+			AssertUntouched(ProcessSpell(STR_ES, 25361))
+		end)
+
+		it("when another addon only reads it", function()
+			local tooltip = fakes.ItemTooltip(wow, { type = wow.env.Enum.TooltipDataType.Spell, id = 25361 })
+			tooltip:SetOwner(wow.env.UIParent, "ANCHOR_NONE")
+			AssertUntouched(ProcessSpell(STR_ES, 25361, nil, tooltip))
+		end)
+
+		it("when the spell isn't a buff totem or the description doesn't match", function()
+			AssertUntouched(ProcessSpell("Lanza una descarga de Escarcha al enemigo e inflige 500 p. de daño.", 116))
+			AssertUntouched(ProcessSpell("Texto inesperado sin números.", 25361))
+		end)
+
+		it("when the tooltip has no processing data", function()
+			local tooltip = fakes.NewFrame(wow, "GameTooltip")
+			AssertUntouched(ProcessSpell(STR_ES, 25361, nil, tooltip))
+		end)
+
+		it("when an active totem's spell ID is a secret or its slot isn't a number", function()
+			wow.totems[2] = { haveTotem = true, spellID = 10408 }
+			wow.secretTexts[10408] = true
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+				type = wow.env.Enum.TooltipDataType.Totem,
+				lines = { SpellLine(SKIN_ES) },
+			}, "GetTotem", { 2 })
+			assert.are.equal(SKIN_ES, wow.env.GameTooltip.lines[1].text)
+
+			wow.secretTexts[10408] = nil
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+				type = wow.env.Enum.TooltipDataType.Totem,
+				lines = { SpellLine(SKIN_ES) },
+			}, "GetTotem", { "earth" })
+			assert.are.equal(SKIN_ES, wow.env.GameTooltip.lines[1].text)
+		end)
+	end)
+end)
+
 describe("Without any of Blizzard's names", function()
 	it("names the stats with the addon's English, as right after an update, before Locales.lua loads", function()
 		local wow, ns, preCall = Setup(nil, "enUS")
@@ -952,6 +1154,140 @@ describe("Tooltip refresh on modifier changes", function()
 				lines = { { leftText = "Descarga de Escarcha" } },
 			})
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
+		end)
+	end)
+
+	describe("of a totem", function()
+		local STR_ES = "Invoca un Tótem Fuerza de la tierra con 5 p. de salud a los pies del taumaturgo. El tótem "
+			.. "aumenta 53 p. la fuerza de los miembros del grupo o banda en un radio de 30 m. Dura 5 min."
+		local SKIN_ES = "Invoca un Tótem Piel de piedra con 5 p. de salud a los pies del taumaturgo. El tótem "
+			.. "protege a los miembros del grupo en un radio de 30 m, lo que reduce 30 p. el daño físico recibido. "
+			.. "Dura 5 min."
+		local TIDE_R1 = "Invoca un Tótem Marea de maná con 5 p. de salud a los pies del taumaturgo durante 12 s que "
+			.. "restaura 88 p. de maná cada 3 s a los miembros del grupo en un radio de 30 m."
+		local TIDE_R2 = "Invoca un Tótem Marea de maná con 5 p. de salud a los pies del taumaturgo durante 12 s que "
+			.. "restaura 133 p. de maná cada 3 s a los miembros del grupo en un radio de 30 m."
+
+		local function Texts(tooltip)
+			local texts = {}
+			for _, line in ipairs(tooltip.lines) do
+				table.insert(texts, line.text)
+			end
+			return texts
+		end
+
+		local function SpellLine(text)
+			return { leftText = text, type = wow.env.Enum.TooltipDataLineType.SpellDescription }
+		end
+
+		it("uses RefreshDataNextUpdate on GameTooltip for a totem spell", function()
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+				id = 25361,
+				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
+			})
+			assert.are.same(
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				Texts(wow.env.GameTooltip)
+			)
+
+			wow.keysDown.CTRL = true
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(1, wow.env.GameTooltip.refreshNextUpdateCount)
+			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.GameTooltip))
+
+			wow.keysDown.CTRL = nil
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
+			assert.are.equal(2, wow.env.GameTooltip.refreshNextUpdateCount)
+			assert.are.same(
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				Texts(wow.env.GameTooltip)
+			)
+		end)
+
+		it("uses RefreshDataNextUpdate on GameTooltip for an active totem", function()
+			wow.totems[2] = { haveTotem = true, spellID = 10408 }
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+				type = wow.env.Enum.TooltipDataType.Totem,
+				lines = { { leftText = "Tótem Piel de piedra" }, SpellLine(SKIN_ES) },
+			}, "GetTotem", { 2 })
+			assert.are.same(
+				{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				Texts(wow.env.GameTooltip)
+			)
+
+			wow.keysDown.CTRL = true
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(1, wow.env.GameTooltip.refreshNextUpdateCount)
+			assert.are.same({ "Tótem Piel de piedra", SKIN_ES }, Texts(wow.env.GameTooltip))
+		end)
+
+		it("uses RefreshData on ItemRefTooltip for a totem spell link", function()
+			fakes.ShowSpell(wow, wow.env.ItemRefTooltip, wow.env.UIParent, "ANCHOR_PRESERVE", {
+				id = 25361,
+				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
+			})
+			assert.are.same(
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				Texts(wow.env.ItemRefTooltip)
+			)
+
+			wow.keysDown.CTRL = true
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(1, wow.env.ItemRefTooltip.refreshCount)
+			assert.are.equal(0, wow.env.ItemRefTooltip.refreshNextUpdateCount)
+			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.ItemRefTooltip))
+		end)
+
+		it("refreshes a talent tooltip via owner:SetTooltipInternal and compacts both current and next rank", function()
+			local traitButton = wow.env.CreateFrame("Button")
+			traitButton.rebuildCount = 0
+			function traitButton:SetTooltipInternal()
+				self.rebuildCount = self.rebuildCount + 1
+				fakes.ShowSpell(wow, wow.env.GameTooltip, self, "ANCHOR_RIGHT", {
+					id = 16190,
+					lines = { { leftText = "Tótem Marea de maná" }, SpellLine(TIDE_R1) },
+				}, "GetTraitEntry", { 1001, 1 })
+				wow.env.GameTooltip:AddLine("Siguiente rango:")
+				fakes.AppendItem(wow, wow.env.GameTooltip, {
+					type = wow.env.Enum.TooltipDataType.Spell,
+					id = 17354,
+					lines = { SpellLine(TIDE_R2) },
+				})
+			end
+			traitButton:SetTooltipInternal()
+			assert.are.same({
+				"Tótem Marea de maná",
+				"+146.7 MP5",
+				"5 p. de salud",
+				"Grupo",
+				"30 m",
+				"12 s",
+				"Siguiente rango:",
+				"+221.7 MP5",
+				"5 p. de salud",
+				"Grupo",
+				"30 m",
+				"12 s",
+			}, Texts(wow.env.GameTooltip))
+
+			wow.keysDown.CTRL = true
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(2, traitButton.rebuildCount)
+			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
+			assert.are.equal(0, wow.env.GameTooltip.refreshNextUpdateCount)
+			assert.are.same({
+				"Tótem Marea de maná",
+				TIDE_R1,
+				"Siguiente rango:",
+				TIDE_R2,
+			}, Texts(wow.env.GameTooltip))
+
+			-- Skips during combat lockdown so the trait button isn't tainted
+			wow.inCombat = true
+			wow.keysDown.CTRL = nil
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
+			assert.are.equal(2, traitButton.rebuildCount)
 			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
 		end)
 	end)

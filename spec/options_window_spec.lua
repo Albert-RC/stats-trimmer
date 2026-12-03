@@ -4,6 +4,7 @@ local helpers = require("spec.helpers")
 local fakes = require("spec.fakes")
 
 local GREEN = { r = 0, g = 1, b = 0 }
+local GOLD = { r = 1, g = 0.82, b = 0 }
 
 describe("Settings window", function()
 	local wow, ns
@@ -34,21 +35,49 @@ describe("Settings window", function()
 		end
 	end
 
+	-- The 11 per-totem preview tooltips, in Earth, Fire, Water, Air order
+	local function TotemTooltip(index)
+		return wow.env["StatsTrimmerTotemPreviewTooltip" .. index]
+	end
+
+	-- The 4 element headers inside the totems preview scroll child (Earth, Fire, Water, Air)
+	local function PreviewAccordionHeader(title)
+		local container = TotemTooltip(1):GetParent()
+		for _, header in
+			ipairs(fakes.FindFrames(wow, { template = "ListHeaderThreeSliceTemplate", parent = container }))
+		do
+			if header.Name.text == title then
+				return header
+			end
+		end
+	end
+
 	-- The color of a kind's sample line in the preview: one line per kind, in its tab's tooltip, after the item's
-	-- three lines, or the food's, the potion's or the consumable's name
+	-- three lines, or the food's, the potion's or the consumable's name, or line 2 of each totem's card (and line 4
+	-- of Stoneskin / Strength of Earth for totemParty / totemRaid, after the 5 salud line)
 	local function PreviewColor(key)
+		if key == "totemParty" then
+			local line = TotemTooltip(2).lines[4]
+			return { r = line.r, g = line.g, b = line.b }
+		elseif key == "totemRaid" then
+			local line = TotemTooltip(1).lines[4]
+			return { r = line.r, g = line.g, b = line.b }
+		end
 		local tooltips = {
 			combat = wow.env.StatsTrimmerPreviewTooltip,
 			food = wow.env.StatsTrimmerFoodPreviewTooltip,
 			alchemy = wow.env.StatsTrimmerAlchemyPreviewTooltip,
 			misc = wow.env.StatsTrimmerMiscPreviewTooltip,
 		}
-		local indexes = { combat = 3, food = 1, alchemy = 1, misc = 1 }
+		local indexes = { combat = 3, food = 1, alchemy = 1, misc = 1, totems = 0 }
 		for _, kind in ipairs(ns.COLOR_KINDS) do
 			local tab = KindTab(kind)
-			indexes[tab] = indexes[tab] + 1
+			if tab ~= "totems" or kind.sample then
+				indexes[tab] = indexes[tab] + 1
+			end
 			if kind.key == key then
-				local line = tooltips[tab].lines[indexes[tab]]
+				local line = tab == "totems" and TotemTooltip(indexes.totems).lines[2]
+					or tooltips[tab].lines[indexes[tab]]
 				return { r = line.r, g = line.g, b = line.b }
 			end
 		end
@@ -76,6 +105,10 @@ describe("Settings window", function()
 
 	local function MiscPreviewTexts()
 		return TooltipTexts(wow.env.StatsTrimmerMiscPreviewTooltip)
+	end
+
+	local function TotemCardTexts(index)
+		return TooltipTexts(TotemTooltip(index))
 	end
 
 	-- Shows Bastón nudoso de nigromancia, with its combined spell power line, in GameTooltip
@@ -123,6 +156,11 @@ describe("Settings window", function()
 	-- Clicks the fourth tab, misc, whatever the language
 	local function ShowMiscTab()
 		fakes.Fire(wow.env.StatsTrimmerOptionsFrame.Tabs[4], "OnClick", "LeftButton")
+	end
+
+	-- Clicks the fifth tab, totems, whatever the language
+	local function ShowTotemsTab()
+		fakes.Fire(wow.env.StatsTrimmerOptionsFrame.Tabs[5], "OnClick", "LeftButton")
 	end
 
 	-- Whether a kind's row is shown: rows sit in their section's body
@@ -177,14 +215,24 @@ describe("Settings window", function()
 
 		it("closes with its close button, hiding the preview, with the open and close sounds", function()
 			ns.ShowOptions()
+			ShowTotemsTab()
+			assert.is_true(PreviewAccordionHeader("Tótem de Tierra"):IsShown())
+			assert.is_true(TotemTooltip(1):IsShown())
 			fakes.Fire(wow.env.StatsTrimmerOptionsFrame.CloseButton, "OnClick")
 			assert.is_false(wow.env.StatsTrimmerOptionsFrame:IsShown())
 			assert.is_false(wow.env.StatsTrimmerPreviewTooltip:IsShown())
 			assert.is_false(wow.env.StatsTrimmerFoodPreviewTooltip:IsShown())
-			assert.are.same(
-				{ wow.env.SOUNDKIT.IG_CHARACTER_INFO_OPEN, wow.env.SOUNDKIT.IG_CHARACTER_INFO_CLOSE },
-				wow.sounds
-			)
+			for _, title in ipairs({ "Tótem de Tierra", "Tótem de Fuego", "Tótem de Agua", "Tótem de Aire" }) do
+				assert.is_false(PreviewAccordionHeader(title):IsShown())
+			end
+			for index = 1, 11 do
+				assert.is_false(TotemTooltip(index):IsShown())
+			end
+			assert.are.same({
+				wow.env.SOUNDKIT.IG_CHARACTER_INFO_OPEN,
+				wow.env.SOUNDKIT.IG_CHARACTER_INFO_TAB,
+				wow.env.SOUNDKIT.IG_CHARACTER_INFO_CLOSE,
+			}, wow.sounds)
 		end)
 	end)
 
@@ -198,11 +246,12 @@ describe("Settings window", function()
 			assert.are.same(GREEN, Swatch("spellDamage").color)
 		end)
 
-		it("previews every line kind in its color, in a sample item, food, potion or consumable", function()
+		it("previews every line kind in its color, in a sample item, food, potion, consumable or totem card", function()
 			assert.are.equal("Sample Item", wow.env.StatsTrimmerPreviewTooltip.lines[1].text)
 			assert.are.equal("Sample Food", wow.env.StatsTrimmerFoodPreviewTooltip.lines[1].text)
 			assert.are.equal("Sample Potion", wow.env.StatsTrimmerAlchemyPreviewTooltip.lines[1].text)
 			assert.are.equal("Sample Consumable", wow.env.StatsTrimmerMiscPreviewTooltip.lines[1].text)
+			assert.are.equal("Tótem Fuerza de la tierra", TotemTooltip(1).lines[1].text)
 			for _, kind in ipairs(ns.COLOR_KINDS) do
 				assert.are.same(ns.db.colors[kind.key], PreviewColor(kind.key))
 			end
@@ -281,6 +330,195 @@ describe("Settings window", function()
 			assert.are.equal("+15 stamina (15 min) and gets you drunk to boot!", MiscPreviewTexts()[4])
 		end)
 
+		it("shows a per-element accordion in the totems preview with each totem as its own card", function()
+			ShowTotemsTab()
+			assert.are.same(
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TotemCardTexts(1)
+			)
+			assert.are.same(
+				{ "Tótem piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				TotemCardTexts(2)
+			)
+			assert.are.same({
+				"Tótem de resistencia a la Escarcha",
+				"+60 resistencia a la escarcha",
+				"5 p. de salud",
+				"Banda",
+				"30 m",
+				"5 min",
+			}, TotemCardTexts(3))
+			assert.are.same(
+				{ "Tótem lengua de Fuego", "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TotemCardTexts(4)
+			)
+			assert.are.same({
+				"Tótem de Resistencia al Fuego",
+				"+60 resistencia a fuego",
+				"5 p. de salud",
+				"Banda",
+				"30 m",
+				"5 min",
+			}, TotemCardTexts(5))
+			assert.are.same(
+				{ "Tótem Corriente de sanación", "+27.5 HP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				TotemCardTexts(6)
+			)
+			assert.are.same(
+				{ "Tótem Fuente de maná", "+25 MP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				TotemCardTexts(7)
+			)
+			assert.are.same(
+				{ "Tótem gracia del aire", "+89 agilidad", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TotemCardTexts(8)
+			)
+			assert.are.same({
+				"Tótem de resistencia a la naturaleza",
+				"+60 resistencia a naturaleza",
+				"5 p. de salud",
+				"Banda",
+				"30 m",
+				"5 min",
+			}, TotemCardTexts(9))
+			assert.are.same(
+				{ "Tótem muro de viento", "-64 daño a distancia", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				TotemCardTexts(10)
+			)
+			assert.are.same({
+				"Tótem Viento Furioso",
+				"20%: +1 ataques extra",
+				"+246 poder de ataque cuerpo a cuerpo",
+				"5 p. de salud",
+				"Banda",
+				"30 m",
+				"5 min",
+			}, TotemCardTexts(11))
+
+			-- Earth starts expanded (2 separate cards, 1 per row); Fire, Water and Air start collapsed
+			assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			assert.is_true(PreviewAccordionHeader("Tótem de Fuego").collapsed)
+			assert.is_true(PreviewAccordionHeader("Tótem de Agua").collapsed)
+			assert.is_true(PreviewAccordionHeader("Tótem de Aire").collapsed)
+			assert.is_true(TotemTooltip(1):IsShown() and TotemTooltip(2):IsShown())
+			for index = 3, 11 do
+				assert.is_false(TotemTooltip(index):IsShown())
+			end
+			assert.are.equal(0, TotemTooltip(1).points[1][4])
+			assert.are.equal(0, TotemTooltip(2).points[1][4])
+			assert.is_true(TotemTooltip(2).points[1][5] <= TotemTooltip(1).points[1][5] - TotemTooltip(1):GetHeight())
+
+			-- Clicking Air expands Air (4 separate cards, 1 per row) while keeping Earth open, without affecting Colors
+			local scrollChild = TotemTooltip(1):GetParent()
+			local heightOneOpen = scrollChild:GetHeight()
+			fakes.Fire(PreviewAccordionHeader("Tótem de Aire"), "OnClick", "LeftButton")
+			assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			assert.is_false(PreviewAccordionHeader("Tótem de Aire").collapsed)
+			assert.is_true(TotemTooltip(1):IsShown() and TotemTooltip(2):IsShown())
+			for index = 8, 11 do
+				assert.is_true(TotemTooltip(index):IsShown())
+				assert.are.equal(0, TotemTooltip(index).points[1][4])
+			end
+			assert.is_true(scrollChild:GetHeight() > heightOneOpen)
+			assert.is_true(RowShown("totemStrength") and RowShown("totemWindfury"))
+			assert.are.same({}, ns.db.collapsedSections)
+
+			-- Clicking an expanded header collapses only that group
+			fakes.Fire(PreviewAccordionHeader("Tótem de Tierra"), "OnClick", "LeftButton")
+			assert.is_true(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			assert.is_false(PreviewAccordionHeader("Tótem de Aire").collapsed)
+			assert.is_false(TotemTooltip(1):IsShown())
+			assert.is_true(TotemTooltip(8):IsShown())
+
+			-- Picking a totem's color swatch opens its element in the preview without closing other open elements
+			fakes.Fire(Swatch("totemFireDamage"), "OnClick")
+			assert.is_false(PreviewAccordionHeader("Tótem de Fuego").collapsed)
+			assert.is_false(PreviewAccordionHeader("Tótem de Aire").collapsed)
+			assert.is_true(TotemTooltip(3):IsShown() and TotemTooltip(4):IsShown() and TotemTooltip(8):IsShown())
+			wow.env.ColorPickerFrame:Hide()
+
+			-- Picking totemRaid or totemParty opens Earth (which has both a Raid and a Party card) and updates live
+			assert.is_true(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			fakes.Fire(Swatch("totemRaid"), "OnClick")
+			assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			assert.is_true(TotemTooltip(1):IsShown() and TotemTooltip(2):IsShown())
+			wow.colorPicker.rgb = { 0.1, 0.8, 0.9 }
+			wow.colorPicker.info.swatchFunc()
+			local cyan = { r = 0.1, g = 0.8, b = 0.9 }
+			assert.are.same(cyan, PreviewColor("totemRaid"))
+			assert.are.same(GOLD, PreviewColor("totemStrength"))
+			local windfuryScope = TotemTooltip(11).lines[5]
+			assert.are.same(cyan, { r = windfuryScope.r, g = windfuryScope.g, b = windfuryScope.b })
+			wow.env.ColorPickerFrame:Hide()
+
+			fakes.Fire(PreviewAccordionHeader("Tótem de Tierra"), "OnClick", "LeftButton")
+			assert.is_true(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			fakes.Fire(Swatch("totemParty"), "OnClick")
+			assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
+			wow.colorPicker.rgb = { 0.9, 0.3, 0.7 }
+			wow.colorPicker.info.swatchFunc()
+			local pink = { r = 0.9, g = 0.3, b = 0.7 }
+			assert.are.same(pink, PreviewColor("totemParty"))
+			assert.are.same(GOLD, PreviewColor("totemPhysicalDamage"))
+			local streamScope = TotemTooltip(6).lines[4]
+			assert.are.same(pink, { r = streamScope.r, g = streamScope.g, b = streamScope.b })
+			wow.env.ColorPickerFrame:Hide()
+
+			-- Changing a totem stat's color only colors its benefit line; scope stays totemRaid/totemParty and health/range/duration stay gold
+			fakes.Fire(Swatch("totemAgility"), "OnClick")
+			wow.colorPicker.rgb = { 0.8, 0.1, 0.8 }
+			wow.colorPicker.info.swatchFunc()
+			local magenta = { r = 0.8, g = 0.1, b = 0.8 }
+			local graceLines = TotemTooltip(8).lines
+			assert.are.same(magenta, { r = graceLines[2].r, g = graceLines[2].g, b = graceLines[2].b })
+			assert.are.same(GOLD, { r = graceLines[3].r, g = graceLines[3].g, b = graceLines[3].b })
+			assert.are.same(cyan, { r = graceLines[4].r, g = graceLines[4].g, b = graceLines[4].b })
+			assert.are.same(GOLD, { r = graceLines[5].r, g = graceLines[5].g, b = graceLines[5].b })
+			assert.are.same(GOLD, { r = graceLines[6].r, g = graceLines[6].g, b = graceLines[6].b })
+			wow.env.ColorPickerFrame:Hide()
+
+			-- Language changes translate both accordion headers and individual totem cards
+			LanguageMenu().setSelected("enUS")
+			assert.is_not_nil(PreviewAccordionHeader("Earth Totem"))
+			assert.is_not_nil(PreviewAccordionHeader("Air Totem"))
+			assert.are.same(
+				{ "Strength of Earth Totem", "+53 strength", "5 health", "Raid", "30 yd", "5 min" },
+				TotemCardTexts(1)
+			)
+			assert.are.same(
+				{ "Flametongue Totem", "+17-55 fire damage", "5 health", "Raid", "30 yd", "5 min" },
+				TotemCardTexts(4)
+			)
+			assert.are.same({
+				"Windfury Totem",
+				"20%: +1 extra attacks",
+				"+246 melee attack power",
+				"5 health",
+				"Raid",
+				"30 yd",
+				"5 min",
+			}, TotemCardTexts(11))
+
+			LanguageMenu().setSelected("deDE")
+			assert.is_not_nil(PreviewAccordionHeader("Erdtotem"))
+			assert.are.same(
+				{ "Totem der Erdstärke", "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 Min." },
+				TotemCardTexts(1)
+			)
+			assert.are.same({
+				"Totem des Windzorns",
+				"20%: +1 Zusatzangriffe",
+				"+246 Nahkampfangriffskraft",
+				"5 Gesundheit",
+				"Schlachtzug",
+				"30 m",
+				"5 Min.",
+			}, TotemCardTexts(11))
+
+			-- Italian falls back to English for totems absent from Forever's Italian DB
+			LanguageMenu().setSelected("itIT")
+			assert.are.equal("Grace of Air Totem", TotemCardTexts(8)[1])
+		end)
+
 		it("writes an hour in the singular and more in the plural, in English", function()
 			LanguageMenu().setSelected("enUS")
 			ShowAlchemyTab()
@@ -295,17 +533,18 @@ describe("Settings window", function()
 			ns.ShowOptions()
 		end)
 
-		it("are combat, food and drink, alchemy and misc, under the window, with Blizzard's names", function()
+		it("are combat, food and drink, alchemy, misc and totems, under the window, with Blizzard's names", function()
 			local tabs = wow.env.StatsTrimmerOptionsFrame.Tabs
 			assert.are.same(
-				{ "Combate", "Comida y bebida", "Alquimia", "Miscelánea" },
-				{ tabs[1].text, tabs[2].text, tabs[3].text, tabs[4].text }
+				{ "Combate", "Comida y bebida", "Alquimia", "Miscelánea", "Tótems" },
+				{ tabs[1].text, tabs[2].text, tabs[3].text, tabs[4].text, tabs[5].text }
 			)
-			assert.are.equal(4, wow.env.StatsTrimmerOptionsFrame.numTabs)
+			assert.are.equal(5, wow.env.StatsTrimmerOptionsFrame.numTabs)
 			local point, relativeTo, relativePoint, x, y = unpack(tabs[1].points[1])
 			assert.is_true(relativeTo == wow.env.StatsTrimmerOptionsFrame)
 			assert.are.same({ "TOPLEFT", "BOTTOMLEFT", 11, 2 }, { point, relativePoint, x, y })
 			assert.are.equal("StatsTrimmerOptionsFrameTab2", tabs[2]:GetName())
+			assert.are.equal("StatsTrimmerOptionsFrameTab5", tabs[5]:GetName())
 		end)
 
 		it("open on combat: its sections, the sample item and the spell power checkbox", function()
@@ -352,6 +591,33 @@ describe("Settings window", function()
 			assert.is_false(SplitCheckbox():IsShown())
 		end)
 
+		it("show totems' 13 flat color rows without color headers and the preview accordion, with a click", function()
+			ShowTotemsTab()
+			assert.is_true(Tab("Tótems").selected)
+			assert.is_false(RowShown("miscStrength"))
+			local body = Swatch("totemStrength"):GetParent()
+			assert.is_true(body:IsShown())
+			assert.are.equal(13, #fakes.FindFrames(wow, { template = "ColorSwatchTemplate", parent = body }))
+			assert.is_true(RowShown("totemParty") and RowShown("totemRaid"))
+			assert.is_false(wow.env.StatsTrimmerMiscPreviewTooltip:IsShown())
+			assert.is_false(SplitCheckbox():IsShown())
+			-- No headers in the Colors panel; 4 collapsible element headers in the Preview scroll child
+			local previewContainer = TotemTooltip(1):GetParent()
+			local previewHeaders = {}
+			for _, header in ipairs(fakes.FindFrames(wow, { template = "ListHeaderThreeSliceTemplate" })) do
+				if header.parent == previewContainer then
+					assert.is_true(header:IsShown())
+					table.insert(previewHeaders, header.Name.text)
+				else
+					assert.is_false(header:IsShown())
+				end
+			end
+			assert.are.same(
+				{ "Tótem de Tierra", "Tótem de Fuego", "Tótem de Agua", "Tótem de Aire" },
+				previewHeaders
+			)
+		end)
+
 		it("keep the window's size", function()
 			local window = wow.env.StatsTrimmerOptionsFrame
 			local width, height = window:GetWidth(), window:GetHeight()
@@ -360,6 +626,8 @@ describe("Settings window", function()
 			ShowAlchemyTab()
 			assert.are.same({ width, height }, { window:GetWidth(), window:GetHeight() })
 			ShowMiscTab()
+			assert.are.same({ width, height }, { window:GetWidth(), window:GetHeight() })
+			ShowTotemsTab()
 			assert.are.same({ width, height }, { window:GetWidth(), window:GetHeight() })
 		end)
 
@@ -375,8 +643,8 @@ describe("Settings window", function()
 			LanguageMenu().setSelected("enUS")
 			local tabs = wow.env.StatsTrimmerOptionsFrame.Tabs
 			assert.are.same(
-				{ "Combat", "Food & Drink", "Alchemy", "Miscellaneous" },
-				{ tabs[1].text, tabs[2].text, tabs[3].text, tabs[4].text }
+				{ "Combat", "Food & Drink", "Alchemy", "Miscellaneous", "Totems" },
+				{ tabs[1].text, tabs[2].text, tabs[3].text, tabs[4].text, tabs[5].text }
 			)
 			assert.are.equal(#"Food & Drink" * 6 + 20, tabs[2]:GetWidth())
 		end)
@@ -441,6 +709,7 @@ describe("Settings window", function()
 		it("resets every kind of the shown tab only", function()
 			ns.db.colors.health = { r = 1, g = 0, b = 0 }
 			ns.db.colors.alchemyHealth = { r = 0, g = 0, b = 1 }
+			ns.db.colors.totemStrength = { r = 1, g = 0, b = 1 }
 			local resetShown = fakes.FindFrames(wow, { text = "Reset these colors" })[1]
 			fakes.Fire(resetShown, "OnClick")
 			for _, kind in ipairs(ns.COLOR_KINDS) do
@@ -450,15 +719,28 @@ describe("Settings window", function()
 			end
 			assert.are.same({ r = 1, g = 0, b = 0 }, ns.db.colors.health)
 			assert.are.same({ r = 0, g = 0, b = 1 }, ns.db.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
 
 			ShowFoodTab()
 			fakes.Fire(resetShown, "OnClick")
 			assert.are.same(GREEN, ns.db.colors.health)
 			assert.are.same({ r = 0, g = 0, b = 1 }, ns.db.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
 
 			ShowAlchemyTab()
 			fakes.Fire(resetShown, "OnClick")
 			assert.are.same(GREEN, ns.db.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
+
+			ns.db.colors.health = { r = 1, g = 0, b = 0 }
+			ShowTotemsTab()
+			fakes.Fire(resetShown, "OnClick")
+			for _, kind in ipairs(ns.COLOR_KINDS) do
+				if KindTab(kind) == "totems" then
+					assert.are.same(GOLD, ns.db.colors[kind.key])
+				end
+			end
+			assert.are.same({ r = 1, g = 0, b = 0 }, ns.db.colors.health)
 		end)
 	end)
 
@@ -657,13 +939,17 @@ describe("Settings window", function()
 		end
 
 		-- The preview panel's width: the window's, without the colors panel, the window's sides (12 each) and
-		-- the gap between the panels (8). The item's, the food's, the potion's and the consumable's tooltips, which
-		-- take turns in the same place, need it with a margin of 12 on each side.
+		-- the gap between the panels (8). All single preview tooltips need a margin of 12 on each side, and all
+		-- 11 totem cards need to fit inside their scroll child (inset 6 left, 26 right for the scroll bar).
 		local function PreviewFits()
 			local room = Window():GetWidth() - ColorsPanel():GetWidth() - 2 * 12 - 8
 			local item, food = wow.env.StatsTrimmerPreviewTooltip, wow.env.StatsTrimmerFoodPreviewTooltip
 			local alchemy, misc = wow.env.StatsTrimmerAlchemyPreviewTooltip, wow.env.StatsTrimmerMiscPreviewTooltip
-			return math.max(item:GetWidth(), food:GetWidth(), alchemy:GetWidth(), misc:GetWidth()) + 2 * 12 <= room
+			local needed = math.max(item:GetWidth(), food:GetWidth(), alchemy:GetWidth(), misc:GetWidth()) + 2 * 12
+			for index = 1, 11 do
+				needed = math.max(needed, TotemTooltip(index):GetWidth() + 6 + 26)
+			end
+			return needed <= room
 		end
 
 		-- A row label's room: the colors panel's width without the scroll frame's inset (6) and scroll bar (26),
@@ -713,9 +999,10 @@ describe("Settings window", function()
 		end)
 
 		it("narrows when the section with the longest line collapses", function()
-			-- Wider letters for the sample item's longest line, "+20 daño con hechizos contra no-muertos"
-			ns.LOCALE_STRINGS.frFR.ITEM_MOD_SPELL_DAMAGE_VS_UNDEAD_SHORT =
-				"Dégâts des sorts magiques et puissants contre les morts-vivants"
+			-- Wider letters for the sample item's longest line, wider than every other tab's preview (the 2-column
+			-- totems grid included)
+			ns.LOCALE_STRINGS.frFR.ITEM_MOD_SPELL_DAMAGE_VS_UNDEAD_SHORT = "Dégâts des sorts magiques, arcaniques, "
+				.. "élémentaires, sacrés et extrêmement puissants infligés contre absolument tous les morts-vivants"
 			LanguageMenu().setSelected("frFR")
 			local wide = Window():GetWidth()
 			for _, header in ipairs(fakes.FindFrames(wow, { template = "ListHeaderThreeSliceTemplate" })) do
@@ -1014,11 +1301,30 @@ describe("Settings window", function()
 			assert.is_true(HasText("Цвета"))
 			assert.is_true(HasText("магическое лечение"))
 			assert.is_true(HasText("Бой"))
+			assert.is_true(HasText("Тотемы"))
 			assert.are.equal("+10 урон от заклинаний", PreviewTexts()[3 + KindIndex("spellDamage")])
 			assert.are.same(
 				{ "Sample Food", "+530 здоровье (24 сек)" },
 				{ unpack(FoodPreviewTexts(), 1, 2) }
 			)
+			assert.is_not_nil(PreviewAccordionHeader("Тотем земли"))
+			assert.are.same({
+				"Тотем силы земли",
+				"+53 к силе",
+				"здоровье: 5",
+				"Рейд",
+				"30 м",
+				"5 мин",
+			}, TotemCardTexts(1))
+			assert.are.same({
+				"Тотем неистовства ветра",
+				"20%: +1 дополнит. атаки",
+				"+246 к силе атаки в ближнем бою",
+				"здоровье: 5",
+				"Рейд",
+				"30 м",
+				"5 мин",
+			}, TotemCardTexts(11))
 		end)
 	end)
 
@@ -1059,7 +1365,7 @@ describe("Settings window", function()
 		it("names each tab's lines, checked by default, in every tab", function()
 			ns.ShowOptions()
 			local labels = {}
-			for _, Show in ipairs({ function() end, ShowFoodTab, ShowAlchemyTab, ShowMiscTab }) do
+			for _, Show in ipairs({ function() end, ShowFoodTab, ShowAlchemyTab, ShowMiscTab, ShowTotemsTab }) do
 				Show()
 				assert.is_true(CompactCheckbox():IsShown())
 				assert.is_true(CompactCheckbox():GetChecked())
@@ -1070,7 +1376,28 @@ describe("Settings window", function()
 				"Compact food and drink lines",
 				"Compact flask, elixir and potion lines",
 				"Compact scroll and other consumable lines",
+				"Compact totem lines",
 			}, labels)
+		end)
+
+		it("toggles compacting totem lines and rebuilds a shown totem tooltip", function()
+			local strText = "Invoca un Tótem Fuerza de la tierra con 5 p. de salud. Aumenta 53 p. la fuerza en un "
+				.. "radio de 30 m. Dura 5 min."
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+				id = 25361,
+				lines = { { leftText = strText, type = wow.env.Enum.TooltipDataLineType.SpellDescription } },
+			})
+			ns.ShowOptions()
+			ShowTotemsTab()
+			fakes.ClickCheckButton(CompactCheckbox())
+			assert.are.same({ totems = true }, ns.db.disabledTabs)
+			assert.are.same({ strText }, TooltipTexts(wow.env.GameTooltip))
+			fakes.ClickCheckButton(CompactCheckbox())
+			assert.are.same({}, ns.db.disabledTabs)
+			assert.are.same(
+				{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TooltipTexts(wow.env.GameTooltip)
+			)
 		end)
 
 		it("keeps the tab's lines in their original text when cleared, rebuilding a shown tooltip", function()
@@ -1206,6 +1533,14 @@ describe("Settings window", function()
 				"agilidad",
 				"espíritu",
 				"armadura",
+				"resistencia a fuego",
+				"resistencia a la escarcha",
+				"resistencia a naturaleza",
+				"daño físico",
+				"daño a distancia",
+				"poder de ataque cuerpo a cuerpo",
+				"grupo",
+				"banda",
 			}) do
 				assert.is_true(HasText(label))
 			end

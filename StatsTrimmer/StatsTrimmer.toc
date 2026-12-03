@@ -24,8 +24,10 @@ Locales.lua
 FoodData.lua
 AlchemyData.lua
 MiscData.lua
+TotemData.lua
 Rules.lua
 ConsumableRules.lua
+TotemRules.lua
 Localization.lua
 Tooltip.lua
 ClassPalette.lua
