@@ -522,21 +522,28 @@ local function GetStatNames(line, GetStatName)
 end
 
 -- The compact lines with Blizzard's names from GetStatName (a getter made with ns.TrustedNames) instead of
--- English ("+10 Daño con hechizos"), consumable lines' details included ("(24 s)"). A line naming several stats (a
--- group of weapon skills, several creature types) becomes one line per stat. A line stays as it is when one
--- of its names is missing or untrusted, so a second pass with other names can still translate it.
+-- English ("+10 Daño con hechizos"), consumable and totem lines' prefixes and details included ("(24 s)"). A line
+-- naming several stats (a group of weapon skills, several creature types) becomes one line per stat. A line stays
+-- as it is when one of its names is missing or untrusted, so a second pass with other names can still translate it.
 function ns.LocalizeLines(lines, GetStatName)
 	local localized = {}
 	for _, line in ipairs(lines) do
-		local names = GetStatNames(line, GetStatName)
-		local details = names and ns.FormatDetails(line.details, GetStatName)
-		if details then
-			for _, name in ipairs(names) do
-				local text = FormatLine(line.value, line.percent, name) .. details
-				table.insert(localized, { kind = line.kind, text = text })
-			end
+		if line.meta then
+			local text = ns.FormatMeta(line.meta, GetStatName)
+			table.insert(localized, text and { kind = line.kind, text = text } or line)
 		else
-			table.insert(localized, line)
+			local names = GetStatNames(line, GetStatName)
+			local details = names and ns.FormatDetails(line.details, GetStatName)
+			if details then
+				local prefix = ns.FormatPrefix(line.details)
+				local minus = line.details and line.details.minus
+				for _, name in ipairs(names) do
+					local text = prefix .. FormatLine(line.value, line.percent, name, minus) .. details
+					table.insert(localized, { kind = line.kind, text = text })
+				end
+			else
+				table.insert(localized, line)
+			end
 		end
 	end
 	return localized

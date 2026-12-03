@@ -7,9 +7,14 @@ end
 describe("DEFAULTS", function()
 	local ns = LoadConfig()
 
-	it("has a default color for every line kind", function()
+	it("has a default color for every line kind (green for items/consumables, Blizzard gold for totems)", function()
+		local groupTabs = {}
+		for _, group in ipairs(ns.COLOR_GROUPS) do
+			groupTabs[group.key] = group.tab
+		end
 		for _, kind in ipairs(ns.COLOR_KINDS) do
-			assert.are.same({ r = 0, g = 1, b = 0 }, ns.DEFAULTS.colors[kind.key])
+			local expected = groupTabs[kind.group] == "totems" and { r = 1, g = 0.82, b = 0 } or { r = 0, g = 1, b = 0 }
+			assert.are.same(expected, ns.DEFAULTS.colors[kind.key])
 		end
 	end)
 
@@ -28,6 +33,7 @@ describe("DEFAULTS", function()
 	end)
 
 	it("covers every colored kind the rules can produce", function()
+		assert.are.equal(77, #ns.COLOR_KINDS)
 		local keys = {}
 		for _, kind in ipairs(ns.COLOR_KINDS) do
 			keys[kind.key] = true
@@ -69,6 +75,19 @@ describe("DEFAULTS", function()
 			"agility",
 			"spirit",
 			"armor",
+			"totemStrength",
+			"totemAgility",
+			"totemFireResistance",
+			"totemFrostResistance",
+			"totemNatureResistance",
+			"totemPhysicalDamage",
+			"totemRangedDamage",
+			"totemHp5",
+			"totemMp5",
+			"totemWindfury",
+			"totemFireDamage",
+			"totemParty",
+			"totemRaid",
 		}) do
 			assert.is_true(keys[key])
 		end
@@ -94,7 +113,7 @@ describe("color sections", function()
 	end
 
 	it(
-		"are attack, defense, spells, spell schools, food, alchemy's and misc, with MP5 among spells and HP5 in defense",
+		"are attack, defense, spells, spell schools, food, alchemy's, misc and totems, with MP5 among spells and HP5 in defense",
 		function()
 			assert.are.same({
 				{
@@ -171,11 +190,29 @@ describe("color sections", function()
 					"misc",
 					{ "miscStrength", "miscAgility", "miscStamina", "miscIntellect", "miscSpirit", "miscArmor" },
 				},
+				{
+					"totems",
+					{
+						"totemStrength",
+						"totemPhysicalDamage",
+						"totemFrostResistance",
+						"totemFireDamage",
+						"totemFireResistance",
+						"totemHp5",
+						"totemMp5",
+						"totemAgility",
+						"totemNatureResistance",
+						"totemRangedDamage",
+						"totemWindfury",
+						"totemParty",
+						"totemRaid",
+					},
+				},
 			}, Sections())
 		end
 	)
 
-	it("are in the combat tab, but food and drink, alchemy's and misc, which have tabs of their own", function()
+	it("are in the combat tab, but food and drink, alchemy's, misc and totems, which have tabs of their own", function()
 		local tabs = {}
 		for _, group in ipairs(ns.COLOR_GROUPS) do
 			table.insert(tabs, group.tab)
@@ -192,6 +229,7 @@ describe("color sections", function()
 			"alchemy",
 			"alchemy",
 			"misc",
+			"totems",
 		}, tabs)
 	end)
 
@@ -204,6 +242,7 @@ describe("color sections", function()
 		end
 		assert.is_false(ns.IsCollapsible("food"))
 		assert.is_false(ns.IsCollapsible("misc"))
+		assert.is_false(ns.IsCollapsible("totems"))
 		assert.is_false(ns.IsCollapsible("unknown"))
 	end)
 
@@ -238,6 +277,7 @@ describe("color sections", function()
 			{ "SPELLS" },
 			{ "DAMAGE", " extra" },
 			{ "MISCELLANEOUS" },
+			{ "UNIT_NAME_FRIENDLY_TOTEMS" },
 		}, titles)
 	end)
 end)
@@ -283,6 +323,62 @@ describe("sample lines", function()
 		assert.are.equal("+6 stamina (well fed, 15 min)", stamina.text)
 		assert.are.same({ wellFedMinutes = 15 }, stamina.details)
 	end)
+
+	it("show totem lines with minus, HP5/MP5 and damage range details", function()
+		local physical = ns.GetSampleLine(Kind("totemPhysicalDamage"))
+		assert.are.equal("-30 physical damage", physical.text)
+		assert.is_true(physical.details.minus)
+
+		local hp5 = ns.GetSampleLine(Kind("totemHp5"))
+		assert.is_nil(hp5.stats)
+		assert.are.equal("+27.5 HP5", hp5.text)
+
+		local mp5 = ns.GetSampleLine(Kind("totemMp5"))
+		assert.is_nil(mp5.stats)
+		assert.are.equal("+25 MP5", mp5.text)
+
+		local windfury = ns.GetSampleLine(Kind("totemWindfury"))
+		assert.are.equal("+246 melee attack power", windfury.text)
+
+		local flametongue = ns.GetSampleLine(Kind("totemFireDamage"))
+		assert.are.equal("+17-55 fire damage", flametongue.text)
+	end)
+
+	it(
+		"return all lines per kind via GetSampleLines (1 for items/consumables, 4-5 for totems, 0 for scope kinds)",
+		function()
+			local function KindsAndTexts(lines)
+				local out = {}
+				for _, line in ipairs(lines) do
+					table.insert(out, { line.kind, line.text })
+				end
+				return out
+			end
+
+			assert.are.same({ { "hitRating", "+1% hit" } }, KindsAndTexts(ns.GetSampleLines(Kind("hitRating"))))
+			assert.are.same({}, ns.GetSampleLines(Kind("totemParty")))
+			assert.are.same({}, ns.GetSampleLines(Kind("totemRaid")))
+			assert.are.same({
+				{ "totemStrength", "+53 strength" },
+				{ "totemRaid", "Raid" },
+				{ nil, "30 yd" },
+				{ nil, "5 min" },
+			}, KindsAndTexts(ns.GetSampleLines(Kind("totemStrength"))))
+			assert.are.same({
+				{ "totemPhysicalDamage", "-30 physical damage" },
+				{ "totemParty", "Party" },
+				{ nil, "30 yd" },
+				{ nil, "5 min" },
+			}, KindsAndTexts(ns.GetSampleLines(Kind("totemPhysicalDamage"))))
+			assert.are.same({
+				{ "totemWindfury", "20%: +1 extra attacks" },
+				{ "totemWindfury", "+246 melee attack power" },
+				{ "totemRaid", "Raid" },
+				{ nil, "30 yd" },
+				{ nil, "5 min" },
+			}, KindsAndTexts(ns.GetSampleLines(Kind("totemWindfury"))))
+		end
+	)
 end)
 
 describe("languages", function()
@@ -391,7 +487,7 @@ describe("LoadSettings", function()
 
 	it("keeps only collapsed sections that exist and can collapse, marked true", function()
 		local settings = ns.LoadSettings({
-			collapsedSections = { spell = true, regen = true, attack = 1, defense = false, food = true },
+			collapsedSections = { spell = true, regen = true, attack = 1, defense = false, food = true, totems = true },
 		})
 		assert.are.same({ spell = true }, settings.collapsedSections)
 		assert.are.same({}, ns.LoadSettings({ collapsedSections = "spell" }).collapsedSections)
@@ -437,7 +533,7 @@ describe("settings tabs", function()
 	local ns = LoadConfig()
 
 	it(
-		"are combat, food and drink, alchemy and misc, named with Blizzard's texts, the spell power split in combat",
+		"are combat, food and drink, alchemy, misc and totems, named with Blizzard's texts, the spell power split in combat",
 		function()
 			local tabs = {}
 			for _, tab in ipairs(ns.SETTINGS_TABS) do
@@ -448,6 +544,7 @@ describe("settings tabs", function()
 				{ "food", "MINIMAP_TRACKING_VENDOR_FOOD" },
 				{ "alchemy", "ALCHEMY" },
 				{ "misc", "MISCELLANEOUS" },
+				{ "totems", "UNIT_NAME_FRIENDLY_TOTEMS" },
 			}, tabs)
 		end
 	)
@@ -458,13 +555,15 @@ describe("settings tabs", function()
 			assert.is_true(ns.IsCompacting(settings, tab.key))
 		end
 		settings.disabledTabs.food = true
+		settings.disabledTabs.totems = true
 		assert.is_false(ns.IsCompacting(settings, "food"))
+		assert.is_false(ns.IsCompacting(settings, "totems"))
 		assert.is_true(ns.IsCompacting(settings, "alchemy"))
 	end)
 
 	it("keep only known tabs marked disabled when the settings load", function()
-		local settings = ns.LoadSettings({ disabledTabs = { food = true, alchemy = 1, removed = true } })
-		assert.are.same({ food = true }, settings.disabledTabs)
+		local settings = ns.LoadSettings({ disabledTabs = { food = true, totems = true, alchemy = 1, removed = true } })
+		assert.are.same({ food = true, totems = true }, settings.disabledTabs)
 		assert.are.same({}, ns.LoadSettings({ disabledTabs = "food" }).disabledTabs)
 	end)
 
@@ -478,6 +577,7 @@ describe("settings tabs", function()
 			"Compact food and drink lines",
 			"Compact flask, elixir and potion lines",
 			"Compact scroll and other consumable lines",
+			"Compact totem lines",
 		}, labels)
 	end)
 

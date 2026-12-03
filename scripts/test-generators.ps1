@@ -81,6 +81,7 @@ try {
 	$foods = Join-Path $work "FoodData.lua"
 	$alchemy = Join-Path $work "AlchemyData.lua"
 	$misc = Join-Path $work "MiscData.lua"
+	$totems = Join-Path $work "TotemData.lua"
 	$locales = Join-Path $work "Locales.lua"
 	$client = Join-Path $work "ClientStrings-ruRU.lua"
 	# The fixtures have a few stat names per language, not the client's hundred
@@ -99,12 +100,15 @@ try {
 	Test-Case "update-consumables.ps1 writes the fixtures' foods, potions, elixirs and flasks, and other consumables" {
 		Assert-Written (Invoke-Generator "update-consumables.ps1" @{ From = "spec/fixtures/consumables"; FoodOutput = $foods; AlchemyOutput = $alchemy; MiscOutput = $misc })
 	}
+	Test-Case "update-totems.ps1 writes the fixtures' Shaman buff totems" {
+		Assert-Written (Invoke-Generator "update-totems.ps1" @{ From = "spec/fixtures/totems"; Output = $totems })
+	}
 	Test-Case "update-locales.ps1 writes the fixtures' languages and the ruRU client's strings" {
 		Assert-Written (Invoke-Generator "update-locales.ps1" (With $localeParameters @{ From = "spec/fixtures/locales" }))
 	}
 	# What they wrote
 	$env:STATS_TRIMMER_GENERATED = $work
-	luajit spec/runner.lua spec/generators/consumables_spec.lua spec/generators/locales_spec.lua
+	luajit spec/runner.lua spec/generators/consumables_spec.lua spec/generators/totems_spec.lua spec/generators/locales_spec.lua
 	if ($LASTEXITCODE -ne 0) {
 		$failures++
 	}
@@ -182,6 +186,48 @@ try {
 			if (Select-String -Path $outputs.FoodOutput, $outputs.AlchemyOutput, $outputs.MiscOutput -Pattern "\[$($removal.spell)\]" -Quiet) {
 				throw "$($removal.spell) is still there"
 			}
+		}
+	}
+
+	Test-Case "update-totems.ps1 refuses a table without a column it reads" {
+		$from = Copy-Fixtures "totems"
+		Edit-Csv "$from/SpellEffect.csv" { param($rows) $rows | Select-Object * -ExcludeProperty EffectRadiusIndex_0 }
+		$output = Join-Path $work "TotemsNoColumn.lua"
+		Assert-Refused (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = $output }) "SpellEffect has no EffectRadiusIndex_0 column"
+		if (Test-Path $output) {
+			throw "it wrote $output"
+		}
+	}
+	Test-Case "update-totems.ps1 refuses an empty table" {
+		$from = Copy-Fixtures "totems"
+		Edit-Csv "$from/SpellTotems.csv" { param($rows) @() }
+		Assert-Refused (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = (Join-Path $work "TotemsEmpty.lua") }) "SpellTotems has no rows"
+	}
+	Test-Case "update-totems.ps1 refuses tables that don't agree, such as a referenced aura spell missing from SpellEffect" {
+		$from = Copy-Fixtures "totems"
+		Edit-Csv "$from/SpellEffect.csv" { param($rows) $rows | Where-Object { $_.SpellID -ne "8076" } }
+		Assert-Refused (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = (Join-Path $work "TotemsMissingRef.lua") }) "SpellEffect lacks referenced spells 8076"
+	}
+	Test-Case "update-totems.ps1 refuses a result without any convertible totem" {
+		$from = Copy-Fixtures "totems"
+		Edit-Csv "$from/Spell.csv" { param($rows) $rows | ForEach-Object { $_.Description_lang = "Does something else."; $_ } }
+		Assert-Refused (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = (Join-Path $work "TotemsNone.lua") }) "No totem spell could be converted"
+	}
+	Test-Case "update-totems.ps1 keeps the file when a totem spell it had would go, unless told it is expected" {
+		$from = Copy-Fixtures "totems"
+		Edit-Csv "$from/Spell.csv" {
+			param($rows) $rows | ForEach-Object { if ($_.ID -eq "8075") { $_.Description_lang = "Does something else." }; $_ }
+		}
+		$output = Join-Path $work "PreviousTotems.lua"
+		Copy-Item $totems $output
+		$before = Get-FileHash $output
+		Assert-Refused (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = $output }) "1 totem spells would be removed"
+		if ((Get-FileHash $output).Hash -ne $before.Hash) {
+			throw "it changed $output"
+		}
+		Assert-Written (Invoke-Generator "update-totems.ps1" @{ From = $from; Output = $output; AcceptRemovals = $true })
+		if (Select-String -Path $output -Pattern '\[8075\]' -Quiet) {
+			throw "8075 is still there"
 		}
 	}
 

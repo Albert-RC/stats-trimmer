@@ -3,8 +3,22 @@
 -- these.
 local _, ns = ...
 
--- A spell named Well Fed, whose name is Blizzard's for that buff. update-locales.ps1 bundles the same name.
-local WELL_FED_SPELL = 19705
+-- Spells whose names Blizzard gives through C_Spell.GetSpellName (not GlobalStrings): the Well Fed buff and the
+-- Shaman totems shown in the preview accordion. update-locales.ps1 bundles the same spells.
+local SPELL_NAME_KEYS = {
+	WELL_FED = 19705,
+	TOTEM_STRENGTH = 8075,
+	TOTEM_PHYSICAL_DAMAGE = 8071,
+	TOTEM_FROST_RESISTANCE = 8181,
+	TOTEM_FIRE_DAMAGE = 8227,
+	TOTEM_FIRE_RESISTANCE = 8184,
+	TOTEM_HP5 = 5394,
+	TOTEM_MP5 = 5675,
+	TOTEM_AGILITY = 8835,
+	TOTEM_NATURE_RESISTANCE = 10595,
+	TOTEM_RANGED_DAMAGE = 15107,
+	TOTEM_WINDFURY = 8512,
+}
 
 -- Unicode-aware lowercase, so type names like "Élémentaire" or "Нежить" are found whatever their case.
 -- C_Intl.FoldCase may return nothing.
@@ -19,13 +33,10 @@ local function NonEmpty(value)
 	end
 end
 
--- Blizzard's texts that aren't GlobalStrings, by the name the bundled languages give them. The client gives the
--- Well Fed buff's name through its API. The experience from kills, and that Rumsey Rum gets you drunk, come from
+-- Blizzard's texts that aren't GlobalStrings, by the name the bundled languages give them. The client gives spell
+-- names through C_Spell.GetSpellName. The experience from kills, and that Rumsey Rum gets you drunk, come from
 -- spell descriptions, which no API gives as words: the client's language has the bundled ones, if any.
 local CLIENT_TEXTS = {
-	WELL_FED = function()
-		return C_Spell.GetSpellName(WELL_FED_SPELL)
-	end,
 	KILL_EXPERIENCE = function()
 		local strings = ns.LOCALE_STRINGS[GetLocale()]
 		return strings and strings.KILL_EXPERIENCE
@@ -35,6 +46,11 @@ local CLIENT_TEXTS = {
 		return strings and strings.DRUNK
 	end,
 }
+for key, spellID in pairs(SPELL_NAME_KEYS) do
+	CLIENT_TEXTS[key] = function()
+		return C_Spell.GetSpellName(spellID)
+	end
+end
 
 -- A Blizzard string in the client's own language (an ITEM_MOD_*_SHORT stat name, RESET...), or nil. Equip
 -- lines are always recognized with these: the tooltip is in the client's language.
@@ -110,10 +126,13 @@ ns.GetClientStatName = ns.TrustedNames(ns.GetClientText, ns.FoldCase)
 local namesIn = {} -- language -> getter
 local englishNames
 
+-- Keys that stand alone on their own line and keep Blizzard's natural capitalization ("Banda", "Grupo")
+local KEEP_CASE = { PARTY = true, RAID = true }
+
 local function DisplayNames(GetName, language)
 	return ns.TrustedNames(function(key)
 		local name = GetName(key)
-		return name and ns.DisplayCase(name, language)
+		return name and (KEEP_CASE[key] and name or ns.DisplayCase(name, language))
 	end, ns.FoldCase)
 end
 

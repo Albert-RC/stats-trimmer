@@ -1,6 +1,6 @@
--- Game-facing glue: reads the item behind a tooltip line and swaps equip lines, and the Use lines of food, of
--- potions, elixirs and flasks, and of scrolls and other consumables, for compact ones, in the chosen language
--- (Localization.lua)
+-- Game-facing glue: reads the item or spell behind a tooltip line and swaps equip lines, the Use lines of food,
+-- potions, elixirs, flasks, scrolls and other consumables, and Shaman totem spell descriptions for compact ones,
+-- in the chosen language (Localization.lua)
 local _, ns = ...
 
 -- Localized "Equip:" and "Use:" prefixes, provided by the client in every locale
@@ -17,6 +17,24 @@ local function GetProcessingItem(tooltip)
 	end
 	local link = data.guid and C_Item.GetItemLinkByGUID(data.guid) or data.hyperlink
 	return link, data.lines
+end
+
+-- Spell ID of the spell or active totem whose tooltip data is being processed
+local function GetProcessingSpellID(tooltip)
+	local info = tooltip:GetProcessingTooltipInfo()
+	local data = info and info.tooltipData
+	if not data then
+		return nil
+	end
+	if data.type == Enum.TooltipDataType.Spell then
+		return data.id
+	end
+	if data.type == Enum.TooltipDataType.Totem and GetTotemInfo then
+		local slot = info.getterArgs and info.getterArgs[1]
+		if type(slot) == "number" then
+			return (select(7, GetTotemInfo(slot)))
+		end
+	end
 end
 
 local function GetCreatureTypeName(id)
@@ -196,10 +214,31 @@ local function ReplaceUseLine(tooltip, lineData)
 	return true
 end
 
--- In Forever, equip lines arrive with type None, not ItemSpellTriggerOnEquip. Use lines do arrive as
--- ItemSpellTriggerOnUse, with their spell's ID.
+-- A Shaman totem's spell description, in spell, action bar, talent and active-totem tooltips
+local function ReplaceSpellLine(tooltip, lineData)
+	local spellID = GetProcessingSpellID(tooltip)
+	if type(spellID) ~= "number" or issecretvalue(spellID) then
+		return false
+	end
+	local entry = ns.TOTEMS[spellID]
+	local text = lineData.leftText
+	-- TotemRules.lua is new in the .toc: right after the update, /reload runs without it until the client restarts
+	if not entry or not ns.GetTotemReplacement or not CanReplace(tooltip, text, "", "totems") then
+		return false
+	end
+	local lines = ns.GetTotemReplacement(text, entry)
+	if not lines then
+		return false
+	end
+	AddCompactLines(tooltip, lineData, lines)
+	return true
+end
+
+-- In Forever, equip lines arrive with type None, not ItemSpellTriggerOnEquip. Use lines arrive as
+-- ItemSpellTriggerOnUse, with their spell's ID, and spell descriptions arrive as SpellDescription.
 TooltipDataProcessor.AddLinePreCall(Enum.TooltipDataLineType.None, ReplaceEquipLine)
 TooltipDataProcessor.AddLinePreCall(Enum.TooltipDataLineType.ItemSpellTriggerOnUse, ReplaceUseLine)
+TooltipDataProcessor.AddLinePreCall(Enum.TooltipDataLineType.SpellDescription, ReplaceSpellLine)
 
 -- How many lines each tooltip had right after its data was processed, other addons' tooltip post-calls
 -- included. Rebuilding from the data only runs those again: lines added later with AddLine would be lost.
@@ -230,9 +269,12 @@ local function ShowsItemLines(tooltip)
 	return info ~= nil and info == tooltip:GetPrimaryTooltipInfo()
 end
 
--- Rebuilds a shown item or recipe tooltip so it switches between original and compact text at once:
+-- Rebuilds a shown item, recipe or totem tooltip so it switches between original and compact text at once:
+-- - by its trait button for talent tooltips: RefreshData would wipe title, rank and "Next rank:".
 -- - from its data, when nothing was added after it. That re-runs the line pre-calls on the original data
---   (they never change it); comparison tooltips follow their main tooltip.
+--   (they never change it); comparison tooltips follow their main tooltip. GameTooltip showing a spell or
+--   active totem schedules RefreshDataNextUpdate so Blizzard's secure OnUpdate rebuilds protected action bar
+--   and totem bar tooltips without taint.
 -- - by its owner, as when the mouse enters it again, when another addon added lines after the data
 --   (AtlasLoot's drop rate, DungeonJournal's source): only that addon can add them again.
 -- Otherwise it is left as it is, and switches the next time it is built. `entered` holds the owners already
@@ -241,8 +283,23 @@ local function RefreshItemTooltip(tooltip, entered)
 	if not (tooltip:IsShown() and ShowsItemLines(tooltip)) then
 		return
 	end
+	local primary = tooltip:GetPrimaryTooltipInfo()
+	if primary and primary.getterName == "GetTraitEntry" then
+		local owner = tooltip:GetOwner()
+		if owner and owner.SetTooltipInternal and not (InCombatLockdown and InCombatLockdown()) then
+			owner:SetTooltipInternal()
+		end
+		return
+	end
 	if tooltip:NumLines() == processedLineCounts[tooltip] then
-		tooltip:RefreshData()
+		if
+			tooltip == GameTooltip
+			and (tooltip:IsTooltipType(Enum.TooltipDataType.Spell) or tooltip:IsTooltipType(Enum.TooltipDataType.Totem))
+		then
+			tooltip:RefreshDataNextUpdate()
+		else
+			tooltip:RefreshData()
+		end
 	else
 		local owner = tooltip:GetOwner()
 		if not entered[owner] and CanEnterAgain(owner) then

@@ -33,12 +33,13 @@ end
 ns.LOCALES = {}
 ns.LOCALE_STRINGS = {}
 ns.LOCALE_CLASS_NAMES = {}
--- What each food's, each potion's, elixir's and flask's, and each scroll's and other consumable's Use line shows,
--- filled by FoodData.lua, AlchemyData.lua and MiscData.lua. Without them, as right after the update that added
--- them, those Use lines keep their original text.
+-- What each food's, potion's, elixir's, flask's, scroll's and other consumable's Use line and each Shaman
+-- totem's spell description shows, filled by FoodData.lua, AlchemyData.lua, MiscData.lua and TotemData.lua.
+-- Without them, as right after the update that added them, those lines keep their original text.
 ns.FOODS = {}
 ns.ALCHEMY = {}
 ns.MISC = {}
+ns.TOTEMS = {}
 
 -- The bundled languages a client can show, in menu order: all of them on a client with the Latin alphabet,
 -- only English on the others (Cyrillic, Korean and Chinese fonts may lack accented letters)
@@ -60,8 +61,8 @@ function ns.ResolveLanguage(saved, clientLocale)
 	return "CLIENT"
 end
 
--- Tabs of the settings window, in order: items' lines, food's lines, potions', elixirs' and flasks' lines, and the
--- lines of scrolls and other consumables (Blizzard's "Miscellaneous").
+-- Tabs of the settings window, in order: items' lines, food's lines, potions', elixirs' and flasks' lines,
+-- scrolls' and other consumables' lines (Blizzard's "Miscellaneous"), and Shaman totems' lines.
 -- `labelGlobal` names Blizzard's text for the tab, `label` is the fallback. `compactLabel` is the addon's text for the
 -- checkbox that turns the tab's lines on and off. `spellPowerSplit` marks the tab that also holds the spell power
 -- split.
@@ -91,6 +92,12 @@ ns.SETTINGS_TABS = {
 		label = "Miscellaneous",
 		compactLabel = "Compact scroll and other consumable lines",
 	},
+	{
+		key = "totems",
+		labelGlobal = "UNIT_NAME_FRIENDLY_TOTEMS",
+		label = "Totems",
+		compactLabel = "Compact totem lines",
+	},
 }
 
 -- True when a tab's lines are compacted in the tooltips, as they are unless its checkbox was cleared
@@ -102,7 +109,7 @@ end
 -- `labelGlobal` names Blizzard's text for the section title (its character pane categories, the minimap's
 -- tracking of food vendors), `label` is the fallback and `labelSuffix` is added after either: Blizzard has no
 -- name for spell schools, so that section is its "Damage" plus " extra". The alchemy tab has the primary stats'
--- section, then the combat tab's. The misc tab has one section, which its name titles.
+-- section, then the combat tab's. The misc and totems tabs each have one section, which the tab's name titles.
 ns.COLOR_GROUPS = {
 	{ key = "attack", tab = "combat", labelGlobal = "STAT_CATEGORY_ATTACK", label = "Attack" },
 	{ key = "defense", tab = "combat", labelGlobal = "STAT_CATEGORY_DEFENSE", label = "Defense" },
@@ -115,6 +122,15 @@ ns.COLOR_GROUPS = {
 	{ key = "alchemySpell", tab = "alchemy", labelGlobal = "SPELLS", label = "Spells" },
 	{ key = "alchemySchool", tab = "alchemy", labelGlobal = "DAMAGE", label = "Damage", labelSuffix = " extra" },
 	{ key = "misc", tab = "misc", labelGlobal = "MISCELLANEOUS", label = "Miscellaneous" },
+	{ key = "totems", tab = "totems", labelGlobal = "UNIT_NAME_FRIENDLY_TOTEMS", label = "Totems" },
+}
+
+-- Totem element families shown as an accordion in the totems preview panel, in Earth, Fire, Water, Air order
+ns.TOTEM_ELEMENTS = {
+	{ key = "earth", labelGlobal = "BINDING_NAME_MULTICASTACTIONBUTTON1", label = "Earth Totem" },
+	{ key = "fire", labelGlobal = "BINDING_NAME_MULTICASTACTIONBUTTON2", label = "Fire Totem" },
+	{ key = "water", labelGlobal = "BINDING_NAME_MULTICASTACTIONBUTTON3", label = "Water Totem" },
+	{ key = "air", labelGlobal = "BINDING_NAME_MULTICASTACTIONBUTTON4", label = "Air Totem" },
 }
 
 -- True for a section with a header that collapses it: one of several in its tab. The only section of a tab has
@@ -550,6 +566,156 @@ ns.COLOR_KINDS = {
 		stat = "ARMOR",
 		sample = { 240, details = { minutes = 30 } },
 	},
+	-- Shaman totems (one flat list in Colors; grouped by `element` in the preview panel)
+	{
+		key = "totemStrength",
+		group = "totems",
+		element = "earth",
+		stat = "ITEM_MOD_STRENGTH_SHORT",
+		sample = {
+			53,
+			titleGlobal = "TOTEM_STRENGTH",
+			title = "Strength of Earth Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemPhysicalDamage",
+		group = "totems",
+		element = "earth",
+		stat = "ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT",
+		sample = {
+			30,
+			titleGlobal = "TOTEM_PHYSICAL_DAMAGE",
+			title = "Stoneskin Totem",
+			details = { minus = true },
+			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemFrostResistance",
+		group = "totems",
+		element = "fire",
+		stat = "RESISTANCE4_NAME",
+		sample = {
+			60,
+			titleGlobal = "TOTEM_FROST_RESISTANCE",
+			title = "Frost Resistance Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemFireDamage",
+		group = "totems",
+		element = "fire",
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		sample = {
+			"17-55",
+			titleGlobal = "TOTEM_FIRE_DAMAGE",
+			title = "Flametongue Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemFireResistance",
+		group = "totems",
+		element = "water",
+		stat = "RESISTANCE2_NAME",
+		sample = {
+			60,
+			titleGlobal = "TOTEM_FIRE_RESISTANCE",
+			title = "Fire Resistance Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemHp5",
+		group = "totems",
+		element = "water",
+		label = "HP5",
+		sample = {
+			"27.5",
+			"HP5",
+			titleGlobal = "TOTEM_HP5",
+			title = "Healing Stream Totem",
+			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemMp5",
+		group = "totems",
+		element = "water",
+		label = "MP5",
+		sample = {
+			25,
+			"MP5",
+			titleGlobal = "TOTEM_MP5",
+			title = "Mana Spring Totem",
+			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemAgility",
+		group = "totems",
+		element = "air",
+		stat = "ITEM_MOD_AGILITY_SHORT",
+		sample = {
+			89,
+			titleGlobal = "TOTEM_AGILITY",
+			title = "Grace of Air Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemNatureResistance",
+		group = "totems",
+		element = "air",
+		stat = "RESISTANCE3_NAME",
+		sample = {
+			60,
+			titleGlobal = "TOTEM_NATURE_RESISTANCE",
+			title = "Nature Resistance Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemRangedDamage",
+		group = "totems",
+		element = "air",
+		stat = "RANGED_DAMAGE_TOOLTIP",
+		sample = {
+			64,
+			titleGlobal = "TOTEM_RANGED_DAMAGE",
+			title = "Windwall Totem",
+			details = { minus = true },
+			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+		},
+	},
+	{
+		key = "totemWindfury",
+		group = "totems",
+		element = "air",
+		stat = "ITEM_MOD_MELEE_ATTACK_POWER_SHORT",
+		sample = {
+			246,
+			titleGlobal = "TOTEM_WINDFURY",
+			title = "Windfury Totem",
+			totem = { scope = "RAID", yards = 30, minutes = 5, procChance = 20, extraAttacks = 1 },
+		},
+	},
+	-- Target scope lines ("Party" / "Raid") shown inside every totem's preview card
+	{
+		key = "totemParty",
+		group = "totems",
+		element = "earth",
+		stat = "PARTY",
+	},
+	{
+		key = "totemRaid",
+		group = "totems",
+		element = "earth",
+		stat = "RAID",
+	},
 }
 
 -- The preview's compact line for a kind, in the same shape the rules produce, so ns.LocalizeLines can
@@ -561,8 +727,31 @@ function ns.GetSampleLine(kind)
 	return ns.CompactLine(kind.key, value, name, stat and { stat }, kind.sample.percent, kind.sample.details)
 end
 
--- Same green as the game's own equip lines, so nothing changes until the user picks a color
+-- All preview lines for a kind: one for items and consumables, benefit lines + scope/range/duration for totems,
+-- or empty for scope-only color kinds shown inside the totem cards
+function ns.GetSampleLines(kind)
+	if not kind.sample then
+		return {}
+	end
+	local totem = kind.sample.totem
+	if not totem then
+		return { ns.GetSampleLine(kind) }
+	end
+	local lines = {}
+	if totem.procChance then
+		table.insert(
+			lines,
+			ns.StatLine(kind.key, totem.extraAttacks, "EXTRA_ATTACKS", false, { procChance = totem.procChance })
+		)
+	end
+	table.insert(lines, ns.GetSampleLine(kind))
+	return ns.AppendTotemLines(lines, totem.scope, totem.yards, totem.minutes, totem.seconds)
+end
+
+-- Same green as the game's own equip/use lines, and same yellow/gold (NORMAL_FONT_COLOR) as Blizzard's spell
+-- descriptions, so nothing changes color until the user picks one
 local EQUIP_GREEN = { r = 0, g = 1, b = 0 }
+local SPELL_GOLD = { r = 1, g = 0.82, b = 0 }
 
 ns.DEFAULTS = {
 	originalTextKey = "CTRL",
@@ -577,8 +766,12 @@ ns.DEFAULTS = {
 	disabledTabs = {},
 	minimap = { angle = 200 },
 }
+local groupTabs = {}
+for _, group in ipairs(ns.COLOR_GROUPS) do
+	groupTabs[group.key] = group.tab
+end
 for _, kind in ipairs(ns.COLOR_KINDS) do
-	ns.DEFAULTS.colors[kind.key] = EQUIP_GREEN
+	ns.DEFAULTS.colors[kind.key] = groupTabs[kind.group] == "totems" and SPELL_GOLD or EQUIP_GREEN
 end
 
 local function IsColor(value)
