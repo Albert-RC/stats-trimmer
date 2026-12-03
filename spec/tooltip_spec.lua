@@ -656,7 +656,7 @@ describe("Shaman totem spell descriptions", function()
 	end)
 
 	it(
-		"replaces a totem spell description with compact lines, coloring benefit and scope while keeping range and duration default",
+		"replaces a totem spell description with compact lines, coloring benefit and scope while keeping health, range and duration default",
 		function()
 			ns.db.colors.totemStrength = { r = 0.2, g = 0.7, b = 1 }
 			ns.db.colors.totemRaid = { r = 1, g = 0.4, b = 0 }
@@ -664,6 +664,7 @@ describe("Shaman totem spell descriptions", function()
 			assert.is_true(consumed)
 			assert.are.same({
 				{ text = "+53 fuerza", r = 0.2, g = 0.7, b = 1 },
+				{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
 				{ text = "Banda", r = 1, g = 0.4, b = 0 },
 				{ text = "30 m", r = 1, g = 0.82, b = 0 },
 				{ text = "5 min", r = 1, g = 0.82, b = 0 },
@@ -675,6 +676,7 @@ describe("Shaman totem spell descriptions", function()
 			assert.is_true(skinConsumed)
 			assert.are.same({
 				{ text = "-30 daño físico", r = 0.8, g = 0.6, b = 0.4 },
+				{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
 				{ text = "Grupo", r = 0.2, g = 0.9, b = 0.3 },
 				{ text = "30 m", r = 1, g = 0.82, b = 0 },
 				{ text = "5 min", r = 1, g = 0.82, b = 0 },
@@ -686,6 +688,7 @@ describe("Shaman totem spell descriptions", function()
 		assert.are.same({
 			"20%: +1 ataques extra",
 			"+246 poder de ataque cuerpo a cuerpo",
+			"5 p. de salud",
 			"Banda",
 			"30 m",
 			"5 min",
@@ -694,6 +697,7 @@ describe("Shaman totem spell descriptions", function()
 		assert.are.same({
 			"20%: +1 extra attacks",
 			"+246 melee attack power",
+			"5 health",
 			"Raid",
 			"30 yd",
 			"5 min",
@@ -702,6 +706,7 @@ describe("Shaman totem spell descriptions", function()
 		assert.are.same({
 			"20%: +1 Zusatzangriffe",
 			"+246 Nahkampfangriffskraft",
+			"5 Gesundheit",
 			"Schlachtzug",
 			"30 m",
 			"5 Min.",
@@ -712,7 +717,7 @@ describe("Shaman totem spell descriptions", function()
 		local ruText =
 			"Призывает тотем силы земли с 5 ед. здоровья на 5 мин. Сила +53 в радиусе 30 м."
 		assert.are.same(
-			{ "+53 к силе", "Рейд", "30 м", "5 мин" },
+			{ "+53 к силе", "здоровье: 5", "Рейд", "30 м", "5 мин" },
 			Texts(select(2, ProcessSpell(ruText, 25361)))
 		)
 	end)
@@ -722,6 +727,7 @@ describe("Shaman totem spell descriptions", function()
 		local _, withColor = ProcessSpell(STR_ES, 25361, fakes.Color(0.3, 0.4, 0.5))
 		assert.are.same({
 			{ text = "+53 fuerza", r = 0.3, g = 0.4, b = 0.5 },
+			{ text = "5 p. de salud", r = 0.3, g = 0.4, b = 0.5 },
 			{ text = "Banda", r = 0.3, g = 0.4, b = 0.5 },
 			{ text = "30 m", r = 0.3, g = 0.4, b = 0.5 },
 			{ text = "5 min", r = 0.3, g = 0.4, b = 0.5 },
@@ -730,6 +736,7 @@ describe("Shaman totem spell descriptions", function()
 		preCall(tooltip, { leftText = STR_ES, type = wow.env.Enum.TooltipDataLineType.SpellDescription })
 		assert.are.same({
 			{ text = "+53 fuerza", r = 1, g = 0.82, b = 0 },
+			{ text = "5 p. de salud", r = 1, g = 0.82, b = 0 },
 			{ text = "Banda", r = 1, g = 0.82, b = 0 },
 			{ text = "30 m", r = 1, g = 0.82, b = 0 },
 			{ text = "5 min", r = 1, g = 0.82, b = 0 },
@@ -743,7 +750,7 @@ describe("Shaman totem spell descriptions", function()
 			lines = { { leftText = "Tótem Piel de piedra" }, SpellLine(SKIN_ES) },
 		}, "GetTotem", { 2 })
 		assert.are.same(
-			{ "Tótem Piel de piedra", "-30 daño físico", "Grupo", "30 m", "5 min" },
+			{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
 			Texts(wow.env.GameTooltip.lines)
 		)
 	end)
@@ -1180,7 +1187,7 @@ describe("Tooltip refresh on modifier changes", function()
 				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
 			})
 			assert.are.same(
-				{ "Tótem Fuerza de la tierra", "+53 fuerza", "Banda", "30 m", "5 min" },
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 				Texts(wow.env.GameTooltip)
 			)
 
@@ -1193,7 +1200,7 @@ describe("Tooltip refresh on modifier changes", function()
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
 			assert.are.equal(2, wow.env.GameTooltip.refreshNextUpdateCount)
 			assert.are.same(
-				{ "Tótem Fuerza de la tierra", "+53 fuerza", "Banda", "30 m", "5 min" },
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 				Texts(wow.env.GameTooltip)
 			)
 		end)
@@ -1205,7 +1212,7 @@ describe("Tooltip refresh on modifier changes", function()
 				lines = { { leftText = "Tótem Piel de piedra" }, SpellLine(SKIN_ES) },
 			}, "GetTotem", { 2 })
 			assert.are.same(
-				{ "Tótem Piel de piedra", "-30 daño físico", "Grupo", "30 m", "5 min" },
+				{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
 				Texts(wow.env.GameTooltip)
 			)
 
@@ -1221,7 +1228,7 @@ describe("Tooltip refresh on modifier changes", function()
 				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
 			})
 			assert.are.same(
-				{ "Tótem Fuerza de la tierra", "+53 fuerza", "Banda", "30 m", "5 min" },
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 				Texts(wow.env.ItemRefTooltip)
 			)
 
@@ -1252,11 +1259,13 @@ describe("Tooltip refresh on modifier changes", function()
 			assert.are.same({
 				"Tótem Marea de maná",
 				"+146.7 MP5",
+				"5 p. de salud",
 				"Grupo",
 				"30 m",
 				"12 s",
 				"Siguiente rango:",
 				"+221.7 MP5",
+				"5 p. de salud",
 				"Grupo",
 				"30 m",
 				"12 s",

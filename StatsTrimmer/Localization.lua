@@ -45,6 +45,11 @@ local CLIENT_TEXTS = {
 		local strings = ns.LOCALE_STRINGS[GetLocale()]
 		return strings and strings.DRUNK
 	end,
+	-- esES uses Blizzard's esMX HP_TEMPLATE ("%d p. de salud") even when following the client's language
+	HP_TEMPLATE = function()
+		local strings = GetLocale() == "esES" and ns.LOCALE_STRINGS.esMX
+		return strings and strings.HP_TEMPLATE or _G.HP_TEMPLATE
+	end,
 }
 for key, spellID in pairs(SPELL_NAME_KEYS) do
 	CLIENT_TEXTS[key] = function()

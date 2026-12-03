@@ -58,7 +58,7 @@ And for flasks, elixirs and potions:
 And for Shaman totems:
 
 - Buff totems across all four elements: Strength of Earth, Stoneskin, Fire/Frost/Nature Resistance, Flametongue, Healing Stream, Mana Spring, Mana Tide, Grace of Air, Windwall and Windfury
-- Each detail on its own line: benefit (`+53 strength`, `-30 physical damage`, `+27.5 HP5`, `+483.3 MP5`, `+17-55 fire damage`, or `20%: +1 extra attacks` and `+246 melee attack power`), target (`Party` or `Raid`), range (`30 yd`) and duration (`5 min`, `12 sec`)
+- Each detail on its own line: benefit (`+53 strength`, `-30 physical damage`, `+27.5 HP5`, `+483.3 MP5`, `+17-55 fire damage`, or `20%: +1 extra attacks` and `+246 melee attack power`), totem health (`5 health`), target (`Party` or `Raid`), range (`30 yd`) and duration (`5 min`, `12 sec`)
 - Offensive and utility totems (Searing, Magma, Fire Nova, Tremor, Grounding, Earthbind, Stoneclaw, etc.) keep their original text.
 
 ## Settings
@@ -72,7 +72,7 @@ The rest is in five tabs, **Combat** for items' lines, **Food & Drink** for food
 
 - **Compact equip lines**, **Compact food and drink lines**, **Compact flask, elixir and potion lines**, **Compact scroll and other consumable lines**, **Compact totem lines:** on by default, one in each tab. Clear one to keep those lines in the game's own text, for example if you only want the food lines compacted.
 - **Split spell power into spell damage and spell healing when both values are the same** (Combat): off by default. Spell power that adds damage and healing shows as one line, `+26 spell power`, like the game's item comparison; with this on, it shows as `+26 spell damage` and `+26 spell healing`.
-- **Colors:** a row for each kind of line. In Combat they are grouped in Attack, Defense, Spells and Damage extra (the spell schools) sections that you can collapse (a warrior can hide the spell ones, for example), and in Alchemy in Attributes, Attack, Defense, Spells and Damage extra. Totems start in Blizzard's spell yellow and also let you color Party and Raid separately, while range and duration keep Blizzard's default yellow. Each row has a color swatch and a Reset button; "Reset these colors" resets the tab's. The color picker shows the game's class colors under the color wheel: hover one to see its class, click it to use it.
+- **Colors:** a row for each kind of line. In Combat they are grouped in Attack, Defense, Spells and Damage extra (the spell schools) sections that you can collapse (a warrior can hide the spell ones, for example), and in Alchemy in Attributes, Attack, Defense, Spells and Damage extra. Totems start in Blizzard's spell yellow and also let you color Party and Raid separately, while health, range and duration keep Blizzard's default yellow. Each row has a color swatch and a Reset button; "Reset these colors" resets the tab's. The color picker shows the game's class colors under the color wheel: hover one to see its class, click it to use it.
 - **Preview:** a sample item, food, potion, consumable, or collapsible Earth/Fire/Water/Air totem cards that update as you pick colors.
 
 ## When in doubt, it leaves the line alone

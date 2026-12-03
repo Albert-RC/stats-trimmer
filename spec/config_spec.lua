@@ -345,7 +345,7 @@ describe("sample lines", function()
 	end)
 
 	it(
-		"return all lines per kind via GetSampleLines (1 for items/consumables, 4-5 for totems, 0 for scope kinds)",
+		"return all lines per kind via GetSampleLines (1 for items/consumables, 5-6 for totems, 0 for scope kinds)",
 		function()
 			local function KindsAndTexts(lines)
 				local out = {}
@@ -360,12 +360,14 @@ describe("sample lines", function()
 			assert.are.same({}, ns.GetSampleLines(Kind("totemRaid")))
 			assert.are.same({
 				{ "totemStrength", "+53 strength" },
+				{ nil, "5 health" },
 				{ "totemRaid", "Raid" },
 				{ nil, "30 yd" },
 				{ nil, "5 min" },
 			}, KindsAndTexts(ns.GetSampleLines(Kind("totemStrength"))))
 			assert.are.same({
 				{ "totemPhysicalDamage", "-30 physical damage" },
+				{ nil, "5 health" },
 				{ "totemParty", "Party" },
 				{ nil, "30 yd" },
 				{ nil, "5 min" },
@@ -373,6 +375,7 @@ describe("sample lines", function()
 			assert.are.same({
 				{ "totemWindfury", "20%: +1 extra attacks" },
 				{ "totemWindfury", "+246 melee attack power" },
+				{ nil, "5 health" },
 				{ "totemRaid", "Raid" },
 				{ nil, "30 yd" },
 				{ nil, "5 min" },

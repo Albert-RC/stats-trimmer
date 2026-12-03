@@ -119,6 +119,7 @@ local ENGLISH_DETAILS = {
 	INT_SPELL_DURATION_HOURS = "%d |4hour:hrs;",
 	WELL_FED = "well fed",
 	DRUNK = "and gets you drunk to boot!",
+	HP_TEMPLATE = "%d health",
 	PARTY = "Party",
 	RAID = "Raid",
 	SPELL_RANGE = "%s yd range",
@@ -164,9 +165,13 @@ local function FormatYards(rangeFormat, yards)
 	return unit and ("%d %s"):format(yards, (unit:gsub("%.$", "")))
 end
 
--- Formats a standalone totem metadata line: scope ("Raid"/"Banda"), range ("30 yd"/"30 m") or duration
--- ("5 min", "12 sec"/"12 s"). nil when GetText lacks a word it needs.
+-- Formats a standalone totem metadata line: health ("5 health"/"5 p. de salud"), scope ("Raid"/"Banda"), range
+-- ("30 yd"/"30 m") or duration ("5 min", "12 sec"/"12 s"). nil when GetText lacks a word it needs.
 function ns.FormatMeta(meta, GetText)
+	if meta.health then
+		local format = GetText("HP_TEMPLATE")
+		return format and (format:gsub("%%d", tostring(meta.health), 1))
+	end
 	if meta.scope then
 		return GetText(meta.scope)
 	end
@@ -247,7 +252,7 @@ function ns.StatLine(kind, value, key, percent, details)
 	return ns.CompactLine(kind, value, ns.ENGLISH_NAMES[key], { key }, percent, details)
 end
 
--- A standalone totem metadata line ("Raid", "30 yd", "5 min"), localized by ns.LocalizeLines
+-- A standalone totem metadata line ("5 health", "Raid", "30 yd", "5 min"), localized by ns.LocalizeLines
 function ns.MetaLine(kind, meta)
 	return {
 		kind = kind,
@@ -256,10 +261,11 @@ function ns.MetaLine(kind, meta)
 	}
 end
 
--- Appends a totem's scope (colored with totemRaid / totemParty), range and duration (default spell color, no
--- kind) as separate lines
-function ns.AppendTotemLines(lines, scope, yards, minutes, seconds)
+-- Appends a totem's health, scope (colored with totemRaid / totemParty), range and duration as separate lines;
+-- health, range and duration keep Blizzard's default spell color (kind = nil).
+function ns.AppendTotemLines(lines, health, scope, yards, minutes, seconds)
 	local scopeKind = scope == "RAID" and "totemRaid" or "totemParty"
+	table.insert(lines, ns.MetaLine(nil, { health = health }))
 	table.insert(lines, ns.MetaLine(scopeKind, { scope = scope }))
 	table.insert(lines, ns.MetaLine(nil, { yards = yards }))
 	table.insert(lines, ns.MetaLine(nil, { minutes = minutes, seconds = seconds }))

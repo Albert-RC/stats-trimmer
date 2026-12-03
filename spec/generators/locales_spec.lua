@@ -72,6 +72,7 @@ describe("update-locales.ps1", function()
 			"Party",
 			"Raid",
 			"%s yd range",
+			"%d Health",
 			"Fire Resistance",
 			"Ranged Damage",
 			"Extra Attacks",
@@ -79,6 +80,7 @@ describe("update-locales.ps1", function()
 			ns.LOCALE_STRINGS.enUS.PARTY,
 			ns.LOCALE_STRINGS.enUS.RAID,
 			ns.LOCALE_STRINGS.enUS.SPELL_RANGE,
+			ns.LOCALE_STRINGS.enUS.HP_TEMPLATE,
 			ns.LOCALE_STRINGS.enUS.RESISTANCE2_NAME,
 			ns.LOCALE_STRINGS.enUS.RANGED_DAMAGE_TOOLTIP,
 			ns.LOCALE_STRINGS.enUS.EXTRA_ATTACKS,
@@ -87,6 +89,8 @@ describe("update-locales.ps1", function()
 			"Grupo",
 			"Banda",
 			"Alcance de %s m",
+			"%d p. de salud",
+			"%d p. de salud",
 			"Resistencia a Fuego",
 			"Daño a distancia",
 			"Ataques extra",
@@ -94,6 +98,8 @@ describe("update-locales.ps1", function()
 			ns.LOCALE_STRINGS.esES.PARTY,
 			ns.LOCALE_STRINGS.esES.RAID,
 			ns.LOCALE_STRINGS.esES.SPELL_RANGE,
+			ns.LOCALE_STRINGS.esES.HP_TEMPLATE,
+			ns.LOCALE_STRINGS.esMX.HP_TEMPLATE,
 			ns.LOCALE_STRINGS.esES.RESISTANCE2_NAME,
 			ns.LOCALE_STRINGS.esES.RANGED_DAMAGE_TOOLTIP,
 			ns.LOCALE_STRINGS.esES.EXTRA_ATTACKS,
@@ -181,6 +187,7 @@ describe("update-locales.ps1", function()
 			assert.are.equal("Группа", strings.PARTY)
 			assert.are.equal("Рейд", strings.RAID)
 			assert.are.equal("Радиус действия: %s м.", strings.SPELL_RANGE)
+			assert.are.equal("Здоровье: %d", strings.HP_TEMPLATE)
 			assert.are.equal("Сопротивление огню", strings.RESISTANCE2_NAME)
 			assert.are.equal("Урон от атаки дальнего боя", strings.RANGED_DAMAGE_TOOLTIP)
 			assert.are.equal("Дополнит. атаки", strings.EXTRA_ATTACKS)

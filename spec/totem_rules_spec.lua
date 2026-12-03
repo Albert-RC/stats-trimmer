@@ -26,6 +26,7 @@ local function Totem(kind, benefit, scope, yards, duration)
 	local scopeKind = scope == "Raid" and "totemRaid" or "totemParty"
 	return {
 		L(kind, benefit),
+		L(nil, "5 health"),
 		L(scopeKind, scope),
 		L(nil, (yards or 30) .. " yd"),
 		L(nil, duration or "5 min"),
@@ -36,6 +37,7 @@ local function Windfury(ap, yards)
 	return {
 		L("totemWindfury", "20%: +1 extra attacks"),
 		L("totemWindfury", "+" .. ap .. " melee attack power"),
+		L(nil, "5 health"),
 		L("totemRaid", "Raid"),
 		L(nil, (yards or 30) .. " yd"),
 		L(nil, "5 min"),
@@ -490,50 +492,79 @@ describe("totem lines in each language", function()
 
 	it("translates totem lines into esES, enUS, deDE and frFR", function()
 		local loaded = LoadLocalization("esES")
-		assert.are.same({ "+53 fuerza", "Banda", "30 m", "5 min" }, Localized(loaded, 25361, STR_TEXT, "esES"))
-		assert.are.same({ "-30 daño físico", "Grupo", "30 m", "5 min" }, Localized(loaded, 10408, SKIN_TEXT, "esES"))
-		assert.are.same({ "+27.5 HP5", "Grupo", "30 m", "5 min" }, Localized(loaded, 10463, STREAM_TEXT, "esES"))
-		assert.are.same({ "+483.3 MP5", "Grupo", "30 m", "12 s" }, Localized(loaded, 1325256, TIDE_TEXT, "esES"))
+		assert.are.same(
+			{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+			Localized(loaded, 25361, STR_TEXT, "CLIENT")
+		)
+		assert.are.same(
+			{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+			Localized(loaded, 25361, STR_TEXT, "esES")
+		)
+		assert.are.same(
+			{ "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
+			Localized(loaded, 10408, SKIN_TEXT, "esES")
+		)
+		assert.are.same(
+			{ "+27.5 HP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
+			Localized(loaded, 10463, STREAM_TEXT, "esES")
+		)
+		assert.are.same(
+			{ "+483.3 MP5", "5 p. de salud", "Grupo", "30 m", "12 s" },
+			Localized(loaded, 1325256, TIDE_TEXT, "esES")
+		)
 		assert.are.same({
 			"20%: +1 ataques extra",
 			"+246 poder de ataque cuerpo a cuerpo",
+			"5 p. de salud",
 			"Banda",
 			"30 m",
 			"5 min",
 		}, Localized(loaded, 10614, WF_TEXT, "esES"))
 		assert.are.same(
-			{ "+17-55 daño de fuego", "Banda", "30 m", "5 min" },
+			{ "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
 			Localized(loaded, 16387, FT_TEXT, "esES")
 		)
 
-		assert.are.same({ "+53 strength", "Raid", "30 yd", "5 min" }, Localized(loaded, 25361, STR_TEXT, "enUS"))
+		assert.are.same(
+			{ "+53 strength", "5 health", "Raid", "30 yd", "5 min" },
+			Localized(loaded, 25361, STR_TEXT, "enUS")
+		)
 		assert.are.same({
 			"20%: +1 extra attacks",
 			"+246 melee attack power",
+			"5 health",
 			"Raid",
 			"30 yd",
 			"5 min",
 		}, Localized(loaded, 10614, WF_TEXT, "enUS"))
 
 		-- deDE keeps Blizzard's capitals
-		assert.are.same({ "+53 Stärke", "Schlachtzug", "30 m", "5 Min." }, Localized(loaded, 25361, STR_TEXT, "deDE"))
 		assert.are.same(
-			{ "-30 Körperlicher Schaden", "Gruppe", "30 m", "5 Min." },
+			{ "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 Min." },
+			Localized(loaded, 25361, STR_TEXT, "deDE")
+		)
+		assert.are.same(
+			{ "-30 Körperlicher Schaden", "5 Gesundheit", "Gruppe", "30 m", "5 Min." },
 			Localized(loaded, 10408, SKIN_TEXT, "deDE")
 		)
 		assert.are.same({
 			"20%: +1 Zusatzangriffe",
 			"+246 Nahkampfangriffskraft",
+			"5 Gesundheit",
 			"Schlachtzug",
 			"30 m",
 			"5 Min.",
 		}, Localized(loaded, 10614, WF_TEXT, "deDE"))
 
-		-- frFR SPELL_RANGE is "portée de %s m." -> trailing dot stripped
-		assert.are.same({ "+53 force", "Raid", "30 m", "5 min" }, Localized(loaded, 25361, STR_TEXT, "frFR"))
+		-- frFR SPELL_RANGE is "portée de %s m." -> trailing dot stripped; HP_TEMPLATE is "%d points de vie"
+		assert.are.same(
+			{ "+53 force", "5 points de vie", "Raid", "30 m", "5 min" },
+			Localized(loaded, 25361, STR_TEXT, "frFR")
+		)
 		assert.are.same({
 			"20%: +1 attaques suppl.",
 			"+246 puissance d'attaque en mêlée",
+			"5 points de vie",
 			"Raid",
 			"30 m",
 			"5 min",
@@ -542,18 +573,19 @@ describe("totem lines in each language", function()
 
 	it("translates totem lines into ruRU using the client's own strings", function()
 		local loaded = LoadLocalization("ruRU")
-		-- ruRU SPELL_RANGE is "Радиус действия: %s м." -> trailing dot stripped
+		-- ruRU SPELL_RANGE is "Радиус действия: %s м." -> trailing dot stripped; HP_TEMPLATE is "Здоровье: %d"
 		assert.are.same(
-			{ "+53 к силе", "Рейд", "30 м", "5 мин" },
+			{ "+53 к силе", "здоровье: 5", "Рейд", "30 м", "5 мин" },
 			Localized(loaded, 25361, STR_TEXT, "CLIENT")
 		)
 		assert.are.same(
-			{ "-30 физический урон", "Группа", "30 м", "5 мин" },
+			{ "-30 физический урон", "здоровье: 5", "Группа", "30 м", "5 мин" },
 			Localized(loaded, 10408, SKIN_TEXT, "CLIENT")
 		)
 		assert.are.same({
 			"20%: +1 дополнит. атаки",
 			"+246 к силе атаки в ближнем бою",
+			"здоровье: 5",
 			"Рейд",
 			"30 м",
 			"5 мин",
@@ -561,30 +593,40 @@ describe("totem lines in each language", function()
 	end)
 
 	it(
-		"falls back to English per line when SPELL_RANGE, RAID, INT_SPELL_DURATION_MIN/SEC or EXTRA_ATTACKS is missing",
+		"falls back to English per line when HP_TEMPLATE, SPELL_RANGE, RAID, INT_SPELL_DURATION_MIN/SEC or EXTRA_ATTACKS is missing",
 		function()
+			local loadedNoHealth = LoadLocalization("esES")
+			loadedNoHealth.LOCALE_STRINGS.esES.HP_TEMPLATE = nil
+			assert.are.same(
+				{ "+53 fuerza", "5 health", "Banda", "30 m", "5 min" },
+				Localized(loadedNoHealth, 25361, STR_TEXT, "esES")
+			)
+
 			local loadedNoRange = LoadLocalization("esES")
 			loadedNoRange.LOCALE_STRINGS.esES.SPELL_RANGE = nil
 			assert.are.same(
-				{ "+53 fuerza", "Banda", "30 yd", "5 min" },
+				{ "+53 fuerza", "5 p. de salud", "Banda", "30 yd", "5 min" },
 				Localized(loadedNoRange, 25361, STR_TEXT, "esES")
 			)
 
 			local loadedNoRaid = LoadLocalization("esES")
 			loadedNoRaid.LOCALE_STRINGS.esES.RAID = nil
-			assert.are.same({ "+53 fuerza", "Raid", "30 m", "5 min" }, Localized(loadedNoRaid, 25361, STR_TEXT, "esES"))
+			assert.are.same(
+				{ "+53 fuerza", "5 p. de salud", "Raid", "30 m", "5 min" },
+				Localized(loadedNoRaid, 25361, STR_TEXT, "esES")
+			)
 
 			local loadedNoMin = LoadLocalization("esES")
 			loadedNoMin.LOCALE_STRINGS.deDE.INT_SPELL_DURATION_MIN = nil
 			assert.are.same(
-				{ "+53 Stärke", "Schlachtzug", "30 m", "5 min" },
+				{ "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 min" },
 				Localized(loadedNoMin, 25361, STR_TEXT, "deDE")
 			)
 
 			local loadedNoSec = LoadLocalization("esES")
 			loadedNoSec.LOCALE_STRINGS.esES.INT_SPELL_DURATION_SEC = nil
 			assert.are.same(
-				{ "+483.3 MP5", "Grupo", "30 m", "12 sec" },
+				{ "+483.3 MP5", "5 p. de salud", "Grupo", "30 m", "12 sec" },
 				Localized(loadedNoSec, 1325256, TIDE_TEXT, "esES")
 			)
 
@@ -593,6 +635,7 @@ describe("totem lines in each language", function()
 			assert.are.same({
 				"20%: +1 extra attacks",
 				"+246 poder de ataque cuerpo a cuerpo",
+				"5 p. de salud",
 				"Banda",
 				"30 m",
 				"5 min",

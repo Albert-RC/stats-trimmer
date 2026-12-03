@@ -99,6 +99,7 @@ end)
 describe("FormatMeta", function()
 	local function Spanish(name)
 		return ({
+			HP_TEMPLATE = "%d p. de salud",
 			PARTY = "Grupo",
 			RAID = "Banda",
 			SPELL_RANGE = "alcance de %s m",
@@ -107,7 +108,14 @@ describe("FormatMeta", function()
 		})[name]
 	end
 
-	it("formats scope, range and abbreviated duration with GetText", function()
+	it("formats health, scope, range and abbreviated duration with GetText", function()
+		assert.are.equal("5 p. de salud", ns.FormatMeta({ health = 5 }, Spanish))
+		assert.are.equal(
+			"salute 5",
+			ns.FormatMeta({ health = 5 }, function(name)
+				return ({ HP_TEMPLATE = "salute %d" })[name]
+			end)
+		)
 		assert.are.equal("Banda", ns.FormatMeta({ scope = "RAID" }, Spanish))
 		assert.are.equal("Grupo", ns.FormatMeta({ scope = "PARTY" }, Spanish))
 		assert.are.equal("30 m", ns.FormatMeta({ yards = 30 }, Spanish))
@@ -127,6 +135,7 @@ describe("FormatMeta", function()
 	end)
 
 	it("returns nil when a needed string is missing or has no unit", function()
+		assert.is_nil(ns.FormatMeta({ health = 5 }, function() end))
 		assert.is_nil(ns.FormatMeta({ scope = "RAID" }, function() end))
 		assert.is_nil(ns.FormatMeta({ yards = 30 }, function() end))
 		assert.is_nil(ns.FormatMeta({ yards = 30 }, function()
@@ -265,6 +274,7 @@ end)
 
 describe("MetaLine and AppendTotemLines", function()
 	it("creates standalone totem metadata lines in English", function()
+		assert.are.same({ text = "5 health", meta = { health = 5 } }, ns.MetaLine(nil, { health = 5 }))
 		assert.are.same(
 			{ kind = "totemRaid", text = "Raid", meta = { scope = "RAID" } },
 			ns.MetaLine("totemRaid", { scope = "RAID" })
@@ -278,16 +288,18 @@ describe("MetaLine and AppendTotemLines", function()
 		assert.are.same({ text = "12 sec", meta = { seconds = 12 } }, ns.MetaLine(nil, { seconds = 12 }))
 	end)
 
-	it("appends scope with totemRaid / totemParty, leaving range and duration uncolored (kind = nil)", function()
-		local raidLines = ns.AppendTotemLines({}, "RAID", 30, 5, nil)
+	it("appends health, scope with totemRaid / totemParty, range and duration (kind = nil for non-scope)", function()
+		local raidLines = ns.AppendTotemLines({}, 5, "RAID", 30, 5, nil)
 		assert.are.same({
+			{ text = "5 health", meta = { health = 5 } },
 			{ kind = "totemRaid", text = "Raid", meta = { scope = "RAID" } },
 			{ text = "30 yd", meta = { yards = 30 } },
 			{ text = "5 min", meta = { minutes = 5 } },
 		}, raidLines)
 
-		local partyLines = ns.AppendTotemLines({}, "PARTY", 40, nil, 12)
+		local partyLines = ns.AppendTotemLines({}, 5, "PARTY", 40, nil, 12)
 		assert.are.same({
+			{ text = "5 health", meta = { health = 5 } },
 			{ kind = "totemParty", text = "Party", meta = { scope = "PARTY" } },
 			{ text = "40 yd", meta = { yards = 40 } },
 			{ text = "12 sec", meta = { seconds = 12 } },

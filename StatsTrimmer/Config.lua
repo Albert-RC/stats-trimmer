@@ -576,7 +576,7 @@ ns.COLOR_KINDS = {
 			53,
 			titleGlobal = "TOTEM_STRENGTH",
 			title = "Strength of Earth Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -589,7 +589,7 @@ ns.COLOR_KINDS = {
 			titleGlobal = "TOTEM_PHYSICAL_DAMAGE",
 			title = "Stoneskin Totem",
 			details = { minus = true },
-			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "PARTY", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -601,7 +601,7 @@ ns.COLOR_KINDS = {
 			60,
 			titleGlobal = "TOTEM_FROST_RESISTANCE",
 			title = "Frost Resistance Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -613,7 +613,7 @@ ns.COLOR_KINDS = {
 			"17-55",
 			titleGlobal = "TOTEM_FIRE_DAMAGE",
 			title = "Flametongue Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -625,7 +625,7 @@ ns.COLOR_KINDS = {
 			60,
 			titleGlobal = "TOTEM_FIRE_RESISTANCE",
 			title = "Fire Resistance Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -638,7 +638,7 @@ ns.COLOR_KINDS = {
 			"HP5",
 			titleGlobal = "TOTEM_HP5",
 			title = "Healing Stream Totem",
-			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "PARTY", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -651,7 +651,7 @@ ns.COLOR_KINDS = {
 			"MP5",
 			titleGlobal = "TOTEM_MP5",
 			title = "Mana Spring Totem",
-			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "PARTY", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -663,7 +663,7 @@ ns.COLOR_KINDS = {
 			89,
 			titleGlobal = "TOTEM_AGILITY",
 			title = "Grace of Air Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -675,7 +675,7 @@ ns.COLOR_KINDS = {
 			60,
 			titleGlobal = "TOTEM_NATURE_RESISTANCE",
 			title = "Nature Resistance Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -688,7 +688,7 @@ ns.COLOR_KINDS = {
 			titleGlobal = "TOTEM_RANGED_DAMAGE",
 			title = "Windwall Totem",
 			details = { minus = true },
-			totem = { scope = "PARTY", yards = 30, minutes = 5 },
+			totem = { health = 5, scope = "PARTY", yards = 30, minutes = 5 },
 		},
 	},
 	{
@@ -700,7 +700,7 @@ ns.COLOR_KINDS = {
 			246,
 			titleGlobal = "TOTEM_WINDFURY",
 			title = "Windfury Totem",
-			totem = { scope = "RAID", yards = 30, minutes = 5, procChance = 20, extraAttacks = 1 },
+			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5, procChance = 20, extraAttacks = 1 },
 		},
 	},
 	-- Target scope lines ("Party" / "Raid") shown inside every totem's preview card
@@ -727,8 +727,8 @@ function ns.GetSampleLine(kind)
 	return ns.CompactLine(kind.key, value, name, stat and { stat }, kind.sample.percent, kind.sample.details)
 end
 
--- All preview lines for a kind: one for items and consumables, benefit lines + scope/range/duration for totems,
--- or empty for scope-only color kinds shown inside the totem cards
+-- All preview lines for a kind: one for items and consumables, benefit lines + health/scope/range/duration for
+-- totems, or empty for scope-only color kinds shown inside the totem cards
 function ns.GetSampleLines(kind)
 	if not kind.sample then
 		return {}
@@ -745,7 +745,7 @@ function ns.GetSampleLines(kind)
 		)
 	end
 	table.insert(lines, ns.GetSampleLine(kind))
-	return ns.AppendTotemLines(lines, totem.scope, totem.yards, totem.minutes, totem.seconds)
+	return ns.AppendTotemLines(lines, totem.health, totem.scope, totem.yards, totem.minutes, totem.seconds)
 end
 
 -- Same green as the game's own equip/use lines, and same yellow/gold (NORMAL_FONT_COLOR) as Blizzard's spell

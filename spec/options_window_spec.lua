@@ -53,14 +53,14 @@ describe("Settings window", function()
 	end
 
 	-- The color of a kind's sample line in the preview: one line per kind, in its tab's tooltip, after the item's
-	-- three lines, or the food's, the potion's or the consumable's name, or line 2 of each totem's card (and line 3
-	-- of Stoneskin / Strength of Earth for totemParty / totemRaid)
+	-- three lines, or the food's, the potion's or the consumable's name, or line 2 of each totem's card (and line 4
+	-- of Stoneskin / Strength of Earth for totemParty / totemRaid, after the 5 salud line)
 	local function PreviewColor(key)
 		if key == "totemParty" then
-			local line = TotemTooltip(2).lines[3]
+			local line = TotemTooltip(2).lines[4]
 			return { r = line.r, g = line.g, b = line.b }
 		elseif key == "totemRaid" then
-			local line = TotemTooltip(1).lines[3]
+			local line = TotemTooltip(1).lines[4]
 			return { r = line.r, g = line.g, b = line.b }
 		end
 		local tooltips = {
@@ -332,50 +332,63 @@ describe("Settings window", function()
 
 		it("shows a per-element accordion in the totems preview with each totem as its own card", function()
 			ShowTotemsTab()
-			assert.are.same({ "Tótem Fuerza de la tierra", "+53 fuerza", "Banda", "30 m", "5 min" }, TotemCardTexts(1))
 			assert.are.same(
-				{ "Tótem piel de piedra", "-30 daño físico", "Grupo", "30 m", "5 min" },
+				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TotemCardTexts(1)
+			)
+			assert.are.same(
+				{ "Tótem piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
 				TotemCardTexts(2)
 			)
 			assert.are.same({
 				"Tótem de resistencia a la Escarcha",
 				"+60 resistencia a la escarcha",
+				"5 p. de salud",
 				"Banda",
 				"30 m",
 				"5 min",
 			}, TotemCardTexts(3))
 			assert.are.same(
-				{ "Tótem lengua de Fuego", "+17-55 daño de fuego", "Banda", "30 m", "5 min" },
+				{ "Tótem lengua de Fuego", "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
 				TotemCardTexts(4)
 			)
 			assert.are.same({
 				"Tótem de Resistencia al Fuego",
 				"+60 resistencia a fuego",
+				"5 p. de salud",
 				"Banda",
 				"30 m",
 				"5 min",
 			}, TotemCardTexts(5))
 			assert.are.same(
-				{ "Tótem Corriente de sanación", "+27.5 HP5", "Grupo", "30 m", "5 min" },
+				{ "Tótem Corriente de sanación", "+27.5 HP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
 				TotemCardTexts(6)
 			)
-			assert.are.same({ "Tótem Fuente de maná", "+25 MP5", "Grupo", "30 m", "5 min" }, TotemCardTexts(7))
-			assert.are.same({ "Tótem gracia del aire", "+89 agilidad", "Banda", "30 m", "5 min" }, TotemCardTexts(8))
+			assert.are.same(
+				{ "Tótem Fuente de maná", "+25 MP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
+				TotemCardTexts(7)
+			)
+			assert.are.same(
+				{ "Tótem gracia del aire", "+89 agilidad", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TotemCardTexts(8)
+			)
 			assert.are.same({
 				"Tótem de resistencia a la naturaleza",
 				"+60 resistencia a naturaleza",
+				"5 p. de salud",
 				"Banda",
 				"30 m",
 				"5 min",
 			}, TotemCardTexts(9))
 			assert.are.same(
-				{ "Tótem muro de viento", "-64 daño a distancia", "Grupo", "30 m", "5 min" },
+				{ "Tótem muro de viento", "-64 daño a distancia", "5 p. de salud", "Grupo", "30 m", "5 min" },
 				TotemCardTexts(10)
 			)
 			assert.are.same({
 				"Tótem Viento Furioso",
 				"20%: +1 ataques extra",
 				"+246 poder de ataque cuerpo a cuerpo",
+				"5 p. de salud",
 				"Banda",
 				"30 m",
 				"5 min",
@@ -433,7 +446,7 @@ describe("Settings window", function()
 			local cyan = { r = 0.1, g = 0.8, b = 0.9 }
 			assert.are.same(cyan, PreviewColor("totemRaid"))
 			assert.are.same(GOLD, PreviewColor("totemStrength"))
-			local windfuryScope = TotemTooltip(11).lines[4]
+			local windfuryScope = TotemTooltip(11).lines[5]
 			assert.are.same(cyan, { r = windfuryScope.r, g = windfuryScope.g, b = windfuryScope.b })
 			wow.env.ColorPickerFrame:Hide()
 
@@ -446,32 +459,40 @@ describe("Settings window", function()
 			local pink = { r = 0.9, g = 0.3, b = 0.7 }
 			assert.are.same(pink, PreviewColor("totemParty"))
 			assert.are.same(GOLD, PreviewColor("totemPhysicalDamage"))
-			local streamScope = TotemTooltip(6).lines[3]
+			local streamScope = TotemTooltip(6).lines[4]
 			assert.are.same(pink, { r = streamScope.r, g = streamScope.g, b = streamScope.b })
 			wow.env.ColorPickerFrame:Hide()
 
-			-- Changing a totem stat's color only colors its benefit line; scope stays totemRaid/totemParty and range/duration stay gold
+			-- Changing a totem stat's color only colors its benefit line; scope stays totemRaid/totemParty and health/range/duration stay gold
 			fakes.Fire(Swatch("totemAgility"), "OnClick")
 			wow.colorPicker.rgb = { 0.8, 0.1, 0.8 }
 			wow.colorPicker.info.swatchFunc()
 			local magenta = { r = 0.8, g = 0.1, b = 0.8 }
 			local graceLines = TotemTooltip(8).lines
 			assert.are.same(magenta, { r = graceLines[2].r, g = graceLines[2].g, b = graceLines[2].b })
-			assert.are.same(cyan, { r = graceLines[3].r, g = graceLines[3].g, b = graceLines[3].b })
-			assert.are.same(GOLD, { r = graceLines[4].r, g = graceLines[4].g, b = graceLines[4].b })
+			assert.are.same(GOLD, { r = graceLines[3].r, g = graceLines[3].g, b = graceLines[3].b })
+			assert.are.same(cyan, { r = graceLines[4].r, g = graceLines[4].g, b = graceLines[4].b })
 			assert.are.same(GOLD, { r = graceLines[5].r, g = graceLines[5].g, b = graceLines[5].b })
+			assert.are.same(GOLD, { r = graceLines[6].r, g = graceLines[6].g, b = graceLines[6].b })
 			wow.env.ColorPickerFrame:Hide()
 
 			-- Language changes translate both accordion headers and individual totem cards
 			LanguageMenu().setSelected("enUS")
 			assert.is_not_nil(PreviewAccordionHeader("Earth Totem"))
 			assert.is_not_nil(PreviewAccordionHeader("Air Totem"))
-			assert.are.same({ "Strength of Earth Totem", "+53 strength", "Raid", "30 yd", "5 min" }, TotemCardTexts(1))
-			assert.are.same({ "Flametongue Totem", "+17-55 fire damage", "Raid", "30 yd", "5 min" }, TotemCardTexts(4))
+			assert.are.same(
+				{ "Strength of Earth Totem", "+53 strength", "5 health", "Raid", "30 yd", "5 min" },
+				TotemCardTexts(1)
+			)
+			assert.are.same(
+				{ "Flametongue Totem", "+17-55 fire damage", "5 health", "Raid", "30 yd", "5 min" },
+				TotemCardTexts(4)
+			)
 			assert.are.same({
 				"Windfury Totem",
 				"20%: +1 extra attacks",
 				"+246 melee attack power",
+				"5 health",
 				"Raid",
 				"30 yd",
 				"5 min",
@@ -480,13 +501,14 @@ describe("Settings window", function()
 			LanguageMenu().setSelected("deDE")
 			assert.is_not_nil(PreviewAccordionHeader("Erdtotem"))
 			assert.are.same(
-				{ "Totem der Erdstärke", "+53 Stärke", "Schlachtzug", "30 m", "5 Min." },
+				{ "Totem der Erdstärke", "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 Min." },
 				TotemCardTexts(1)
 			)
 			assert.are.same({
 				"Totem des Windzorns",
 				"20%: +1 Zusatzangriffe",
 				"+246 Nahkampfangriffskraft",
+				"5 Gesundheit",
 				"Schlachtzug",
 				"30 m",
 				"5 Min.",
@@ -1286,14 +1308,19 @@ describe("Settings window", function()
 				{ unpack(FoodPreviewTexts(), 1, 2) }
 			)
 			assert.is_not_nil(PreviewAccordionHeader("Тотем земли"))
-			assert.are.same(
-				{ "Тотем силы земли", "+53 к силе", "Рейд", "30 м", "5 мин" },
-				TotemCardTexts(1)
-			)
+			assert.are.same({
+				"Тотем силы земли",
+				"+53 к силе",
+				"здоровье: 5",
+				"Рейд",
+				"30 м",
+				"5 мин",
+			}, TotemCardTexts(1))
 			assert.are.same({
 				"Тотем неистовства ветра",
 				"20%: +1 дополнит. атаки",
 				"+246 к силе атаки в ближнем бою",
+				"здоровье: 5",
 				"Рейд",
 				"30 м",
 				"5 мин",
@@ -1367,7 +1394,10 @@ describe("Settings window", function()
 			assert.are.same({ strText }, TooltipTexts(wow.env.GameTooltip))
 			fakes.ClickCheckButton(CompactCheckbox())
 			assert.are.same({}, ns.db.disabledTabs)
-			assert.are.same({ "+53 fuerza", "Banda", "30 m", "5 min" }, TooltipTexts(wow.env.GameTooltip))
+			assert.are.same(
+				{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
+				TooltipTexts(wow.env.GameTooltip)
+			)
 		end)
 
 		it("keeps the tab's lines in their original text when cleared, rebuilding a shown tooltip", function()

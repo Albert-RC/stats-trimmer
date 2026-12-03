@@ -68,6 +68,7 @@ becomes
 
 ```
 +53 strength
+5 health
 Raid
 30 yd
 5 min
@@ -81,8 +82,8 @@ Raid
 
 - `StatsTrimmer/`: the addon. Only this folder reaches the game. Its name, the `.toc` base name and the folder name in `Interface\AddOns` must match exactly.
 - `spec/`: unit tests (`*_spec.lua`), the test runner, helpers and the fake WoW API. `spec/generators/` has the generators' specs and `spec/fixtures/` their CSV fixtures and the fake ruRU client's strings.
-- `scripts/`: `test.ps1`, `coverage.ps1`, `test-generators.ps1`, `test-release.sh`, `package.ps1`, `publish-release.sh`, `update-locales.ps1`, `update-consumables.ps1` and `update-totems.ps1`.
-- `docs/`: this guide and the CurseForge description (`docs/curseforge/StatsTrimmer.md`).
+- `scripts/`: `test.ps1`, `coverage.ps1`, `test-generators.ps1`, `test-release.sh`, `package.ps1`, `publish-release.sh`, and the data generators `update-locales.ps1`, `update-consumables.ps1` and `update-totems.ps1`. The generators dot-source `GeneratorCommon.ps1`, the code they share: reading the tables (downloaded into a temporary folder of their own, or from `-From`), spell effects and durations, Lua values, the check that a result keeps what the file it replaces had, and writing a generated file (UTF-8 without BOM, LF, StyLua).
+- `docs/`: this guide, the CurseForge description (`docs/curseforge/StatsTrimmer.md`) and code reviews (`REVIEW-<date>.md`, each with the commit it reviewed).
 - `.github/workflows/`: CI and releases (see [CI and releases](#ci-and-releases)).
 - Root tooling: `.luacheckrc`, `.luacov`, `stylua.toml`, `.vscode/`.
 
@@ -133,10 +134,10 @@ The `.toc` loads these files in order:
   - `RoundOneDecimal(value)` rounds a rate to one decimal place, dropping a trailing `.0` (`27.5`, `483.3`, `25`).
   - `FormatLine(value, percent, name, minus)` writes a compact line's text (`+10 spell damage`, `+1% golpe`, `-30 physical damage`).
   - `FormatPrefix(details)` writes a proc line's prefix (`20%: `) when `procChance` is set.
-  - `FormatMeta(meta, GetText)` writes a standalone totem metadata line: scope (`Raid`/`Banda`, `Party`/`Grupo`), range (`30 yd`/`30 m` from `SPELL_RANGE`, stripping any trailing dot), or duration (`5 min`, `12 sec`/`12 s` from `INT_SPELL_DURATION_MIN`/`SEC`).
+  - `FormatMeta(meta, GetText)` writes a standalone totem metadata line: health (`5 health`/`5 p. de salud` from `HP_TEMPLATE`, using Blizzard's esMX string for esES as well), scope (`Raid`/`Banda`, `Party`/`Grupo`), range (`30 yd`/`30 m` from `SPELL_RANGE`, stripping any trailing dot), or duration (`5 min`, `12 sec`/`12 s` from `INT_SPELL_DURATION_MIN`/`SEC`).
   - `FormatDetails(details, GetText)` writes what follows a consumable line's stat name: `/s` for a rate, then ` (well fed, 15 min)`, or how long it takes or lasts in its unit, ` (24 sec)`, ` (30 min)`, ` (2 hrs)`, with the words `GetText` gives (see [Food and drink](#food-and-drink) and [Potions, elixirs and flasks](#potions-elixirs-and-flasks)).
   - `ResolvePlural(text, amount)` writes Blizzard's plural escapes in their form for an amount: `"%d |4hour:hrs;"` gives "1 hour" and "2 hrs".
-  - `CompactLine(kind, value, name, stats, percent, details)` builds a compact line (see `Rules.lua` below), `StatLine(kind, value, key, percent, details)` one for a single stat named with `ns.ENGLISH_NAMES`, `MetaLine(kind, meta)` a standalone totem metadata line, and `AppendTotemLines(lines, scope, yards, minutes, seconds)` appends scope (`totemRaid` / `totemParty`) plus uncolored range and duration lines (`kind = nil`). A line without `stats` (MP5, HP5) keeps `name` in every language; only its details are translated.
+  - `CompactLine(kind, value, name, stats, percent, details)` builds a compact line (see `Rules.lua` below), `StatLine(kind, value, key, percent, details)` one for a single stat named with `ns.ENGLISH_NAMES`, `MetaLine(kind, meta)` a standalone totem metadata line, and `AppendTotemLines(lines, health, scope, yards, minutes, seconds)` appends health (`kind = nil`), scope (`totemRaid` / `totemParty`), and uncolored range and duration lines (`kind = nil`). A line without `stats` (MP5, HP5) keeps `name` in every language; only its details are translated.
   - `ns.ENGLISH_NAMES`: the addon's own English for each stat it shows, by the key of Blizzard's name: Blizzard's enUS name, lowercased (`+1% hit`, `+1% critical strike`, `+60 attack power in forms`). The compact lines show it when no language has Blizzard's name, as right after an update. Rules, consumable rules, totem rules, samples and row labels take their English from here; groups of weapon skills and creature types build theirs.
 - `Config.lua`: pure settings model.
   - `ns.SETTINGS_TABS`: the window's five tabs, in order, each `{ key, labelGlobal, label, compactLabel, spellPowerSplit }`: combat (`COMBAT`, "Combate"), food and drink (`MINIMAP_TRACKING_VENDOR_FOOD`, "Comida y bebida"), alchemy (`ALCHEMY`, "Alquimia"), misc (`MISCELLANEOUS`, "Miscelánea") and totems (`UNIT_NAME_FRIENDLY_TOTEMS`, "Tótems"). `compactLabel` is the addon's text for the tab's checkbox ("Compact equip lines", "Compact food and drink lines", "Compact flask, elixir and potion lines", "Compact scroll and other consumable lines", "Compact totem lines"). `spellPowerSplit` marks the tab with the spell power split.
@@ -523,7 +524,7 @@ Verified in game on build 1.60.1.71139 (and Forever's DB2 tables of build 1.60.1
 `scripts/update-totems.ps1 [-Build <build>] [-From <folder>] [-Output <file>] [-AcceptRemovals]` generates `StatsTrimmer/TotemData.lua` from Forever's `Spell`, `SpellEffect`, `SpellMisc`, `SpellDuration` and `SpellRadius` tables on wago.tools.
 
 - It resolves the 46 buff totem spells across the 12 families: Strength of Earth (5), Stoneskin (6), Frost Resistance (3), Flametongue (4), Fire Resistance (3), Healing Stream (5), Mana Spring (4), Mana Tide (4), Grace of Air (3), Nature Resistance (3), Windwall (3) and Windfury (3).
-- Each `ns.TOTEMS[spellID]` entry stores `{ stat, scope, numbers, radius, minutes | seconds, value | minValue/maxValue, tickSeconds, procChance, minus, range }` — the fixed numbers the description always shows (e.g. totem health `5`, duration `5` or `12`, tick period `2` or `3`, Windfury's `20%` and `1`), the base radius (`30`), and the exact talent-scaled `[minValue, maxValue]` bounds (unbounded `maxValue` for Healing Stream, which scales with Spell Power).
+- Each `ns.TOTEMS[spellID]` entry stores `{ stat, scope, numbers, health, radius, minutes | seconds, value | minValue/maxValue, perSeconds, procChance, minus, range }` — the fixed numbers the description always shows (e.g. totem health `5`, duration `5` or `12`, tick period `2` or `3`, Windfury's `20%` and `1`), the totem's health points (`5`), the base radius (`30`), and the exact talent-scaled `[minValue, maxValue]` bounds (unbounded `maxValue` for Healing Stream, which scales with Spell Power).
 - Like the other generators, it checks required tables/columns and refuses empty results or unexpected spell removals unless `-AcceptRemovals` is passed.
 
 ### Matching a totem description
@@ -536,14 +537,14 @@ Verified in game on build 1.60.1.71139 (and Forever's DB2 tables of build 1.60.1
 
 | Totem | English | esES |
 |---|---|---|
-| Strength of Earth R5 | `+53 strength` / `Raid` / `30 yd` / `5 min` | `+53 fuerza` / `Banda` / `30 m` / `5 min` |
-| Stoneskin R6 | `-30 physical damage` / `Party` / `30 yd` / `5 min` | `-30 daño físico` / `Grupo` / `30 m` / `5 min` |
-| Healing Stream R5 | `+27.5 HP5` / `Party` / `30 yd` / `5 min` | `+27.5 HP5` / `Grupo` / `30 m` / `5 min` |
-| Mana Tide R4 | `+483.3 MP5` / `Party` / `30 yd` / `12 sec` | `+483.3 MP5` / `Grupo` / `30 m` / `12 s` |
-| Flametongue R4 | `+17-55 fire damage` / `Raid` / `30 yd` / `5 min` | `+17-55 daño de fuego` / `Banda` / `30 m` / `5 min` |
-| Windfury R3 | `20%: +1 extra attacks` / `+246 melee attack power` / `Raid` / `30 yd` / `5 min` | `20%: +1 ataques extra` / `+246 poder de ataque cuerpo a cuerpo` / `Banda` / `30 m` / `5 min` |
+| Strength of Earth R5 | `+53 strength` / `5 health` / `Raid` / `30 yd` / `5 min` | `+53 fuerza` / `5 p. de salud` / `Banda` / `30 m` / `5 min` |
+| Stoneskin R6 | `-30 physical damage` / `5 health` / `Party` / `30 yd` / `5 min` | `-30 daño físico` / `5 p. de salud` / `Grupo` / `30 m` / `5 min` |
+| Healing Stream R5 | `+27.5 HP5` / `5 health` / `Party` / `30 yd` / `5 min` | `+27.5 HP5` / `5 p. de salud` / `Grupo` / `30 m` / `5 min` |
+| Mana Tide R4 | `+483.3 MP5` / `5 health` / `Party` / `30 yd` / `12 sec` | `+483.3 MP5` / `5 p. de salud` / `Grupo` / `30 m` / `12 s` |
+| Flametongue R4 | `+17-55 fire damage` / `5 health` / `Raid` / `30 yd` / `5 min` | `+17-55 daño de fuego` / `5 p. de salud` / `Banda` / `30 m` / `5 min` |
+| Windfury R3 | `20%: +1 extra attacks` / `+246 melee attack power` / `5 health` / `Raid` / `30 yd` / `5 min` | `20%: +1 ataques extra` / `+246 poder de ataque cuerpo a cuerpo` / `5 p. de salud` / `Banda` / `30 m` / `5 min` |
 
-- Benefit line(s) take the totem stat's color (`ns.db.colors[kind]`), `Party`/`Raid` take `totemParty`/`totemRaid`, and range and duration have `kind = nil` so they stay Blizzard's default spell gold (`NORMAL_FONT_COLOR` / `lineData.leftColor`).
+- Benefit line(s) take the totem stat's color (`ns.db.colors[kind]`), `Party`/`Raid` take `totemParty`/`totemRaid`, and health, range and duration have `kind = nil` so they stay Blizzard's default spell gold (`NORMAL_FONT_COLOR` / `lineData.leftColor`).
 
 ## Localization
 
@@ -554,7 +555,7 @@ Stats Trimmer has no translations of its own: everything it shows in a language 
 `ns.db.language` is `CLIENT` (default) or one of the bundled languages. It covers everything that comes from Blizzard: the compact lines, the color row labels and the window's Blizzard texts. Changing it in the window applies at once: the window's texts, the preview and the shown item tooltips are rebuilt.
 
 The client only loads its own language's strings, so the other languages are bundled:
-- `StatsTrimmer/Locales.lua` holds the strings of **enUS, deDE, esES, esMX, frFR, itIT and ptBR**: every `ITEM_MOD_*_SHORT` stat name, the few interface strings the window uses, the words of consumable lines (`HEALTH`, `MANA`, `COMBAT_XP_GAIN`, `ARMOR`, `INT_SPELL_DURATION_SEC`, `INT_SPELL_DURATION_MIN`, `INT_SPELL_DURATION_HOURS`), the alchemy tab's names (`ALCHEMY`, `STAT_CATEGORY_ATTRIBUTES`), the misc tab's (`MISCELLANEOUS`), the totems tab's (`UNIT_NAME_FRIENDLY_TOTEMS`, `PARTY`, `RAID`, `SPELL_RANGE`, `BINDING_NAME_MULTICASTACTIONBUTTON1..4`, `RESISTANCE2/3/4_NAME`, `RANGED_DAMAGE_TOOLTIP`, `EXTRA_ATTACKS` and the 11 `TOTEM_*` spell names), the Well Fed buff's name as `WELL_FED`, the experience from kills as `KILL_EXPERIENCE`, what Rumsey Rum's line says at its end as `DRUNK`, and the male names of Forever's 9 classes.
+- `StatsTrimmer/Locales.lua` holds the strings of **enUS, deDE, esES, esMX, frFR, itIT and ptBR**: every `ITEM_MOD_*_SHORT` stat name, the few interface strings the window uses, the words of consumable lines (`HEALTH`, `MANA`, `COMBAT_XP_GAIN`, `ARMOR`, `INT_SPELL_DURATION_SEC`, `INT_SPELL_DURATION_MIN`, `INT_SPELL_DURATION_HOURS`), the alchemy tab's names (`ALCHEMY`, `STAT_CATEGORY_ATTRIBUTES`), the misc tab's (`MISCELLANEOUS`), the totems tab's (`UNIT_NAME_FRIENDLY_TOTEMS`, `PARTY`, `RAID`, `SPELL_RANGE`, `HP_TEMPLATE` — with esES using Blizzard's esMX `"%d p. de salud"`, `BINDING_NAME_MULTICASTACTIONBUTTON1..4`, `RESISTANCE2/3/4_NAME`, `RANGED_DAMAGE_TOOLTIP`, `EXTRA_ATTACKS` and the 11 `TOTEM_*` spell names), the Well Fed buff's name as `WELL_FED`, the experience from kills as `KILL_EXPERIENCE`, what Rumsey Rum's line says at its end as `DRUNK`, and the male names of Forever's 9 classes.
 - It is generated by `./scripts/update-locales.ps1 [-Build <build>] [-LocaleBuilds @{ <locale> = <build> }] [-From <folder>]` from Forever's `GlobalStrings`, `ChrClasses`, `SpellName` and `Spell` on wago.tools (`https://wago.tools/db2/GlobalStrings/csv?build=<build>&locale=<locale>`, and the same for the others). For build 1.60.1.70338 the GlobalStrings match the client exactly (checked against an in-game dump); for 1.60.1.70425, `SECONDS_ABBR`, `ITEM_COOLDOWN_TOTAL`, `STAT_CATEGORY_WEAPON_SKILLS` and `ITEM_MOD_MANA_REGENERATION_SHORT` were checked in game on 2026-10-16.
   - It writes nothing when a table lacks rows or a column it reads, a language lacks a string the addon shows (or has fewer than `-MinimumStatNames` stat names), a language's texts are all the English ones, or a string the file had would go, unless `-AcceptRemovals` says that is expected.
   - Since build 1.60.1.70374, wago.tools gives the English texts for itIT. Its texts come from 1.60.1.70338, the last build with Italian ones (`-LocaleBuilds`, which the file's header names).
@@ -646,9 +647,9 @@ Unit tests run on LuaJIT 2.1 (Lua 5.1 compatible) through `spec/runner.lua`, a m
 - Expected values (labels, names) are written in the spec, not copied from the code's tables, so typos are caught.
 - When adding tests, check that they catch a real bug: change the code on purpose, see the right test fail, restore.
 
-Coverage uses LuaCov, configured in `.luacov` (only `^StatsTrimmer/`). It runs with `luajit -joff`, because JIT-compiled code skips line hooks. The generated files (`Locales.lua`, `FoodData.lua`, `AlchemyData.lua`, `MiscData.lua`, `TotemData.lua`: their first line says "Generated by") are mostly data, which any spec that loads them covers whole, so `coverage.ps1` reports them apart and requires 95% of the hand-written code. On 2026-12-03 it was 100% of 1684 hand-written lines and of 936 generated ones, with 490 tests.
+Coverage uses LuaCov, configured in `.luacov` (only `^StatsTrimmer/`). It runs with `luajit -joff`, because JIT-compiled code skips line hooks. The generated files (`Locales.lua`, `FoodData.lua`, `AlchemyData.lua`, `MiscData.lua`, `TotemData.lua`: their first line says "Generated by") are mostly data, which any spec that loads them covers whole, so `coverage.ps1` reports them apart and requires 95% of the hand-written code. On 2026-12-03 it was 100% of 1690 hand-written lines and of 940 generated ones, with 490 tests.
 
-The generators are tested on CSV fixtures, a few real rows of each table (`spec/fixtures/consumables`, `spec/fixtures/totems`, `spec/fixtures/locales`, from build 1.60.1.70425, 1.60.1.70938 for the scrolls, other consumables, Rumsey Rum and Shaman totems, and 1.60.1.70338 for itIT), with no network: `test-generators.ps1` runs them, `spec/generators/*_spec.lua` check what they wrote against expected values written in the specs, and it checks what they refuse to write (a missing column or row, tables that don't agree, a language that is all English, removals). `test-release.sh` runs `publish-release.sh` against stand-ins for `git` and `gh`, from every state a failed release can leave.
+The generators are tested on CSV fixtures, a few real rows of each table (`spec/fixtures/consumables`, `spec/fixtures/totems`, `spec/fixtures/locales`, from build 1.60.1.70425, 1.60.1.70938 for the scrolls, other consumables, Rumsey Rum and Shaman totems, and 1.60.1.70338 for itIT), with no network: `test-generators.ps1` runs them, `spec/generators/*_spec.lua` check what they wrote against expected values written in the specs, and it checks what they refuse to write (a missing column or row, tables that don't agree, a language that is all English, removals), that a relative `-Output` is taken from the current location, and that a generator stops when StyLua fails. `test-release.sh` runs `publish-release.sh` against stand-ins for `git` and `gh`, from every state a failed release can leave.
 
 The tests cover the logic. Game-facing behavior still has to be checked in game, and so do two things the specs only check as numbers: dragging the settings window to the screen's bottom edge (the fake doesn't clamp), and what a scaled window looks like.
 
@@ -689,10 +690,75 @@ The `.toc` version must always have a CHANGELOG section: `package.ps1` fails wit
 
 ## Code conventions
 
+What the code already does, so new code reads like the rest. Where a file breaks one of these, follow the convention, not the exception.
+
+### Formatting and linting
+
 - Formatting is owned by `stylua.toml`: tabs, double quotes, 120 columns, LF.
 - Luacheck runs with `std = "lua51"` and explicit globals. When code reads a new WoW global, add it to `read_globals` in `.luacheckrc`. Globals the addon writes go in `globals` (SavedVariables, `SLASH_*`, `SlashCmdList`).
 - The AddOns list groups addons by the exact localized `## Category` value. Always add the `Category-<locale>` variants (see `StatsTrimmer.toc`), or the addon ends up in a separate English-named group on non-English clients.
 - Get the addon name from `local addonName = ...`. SavedVariables are only populated once `ADDON_LOADED` fires for that addon, so initialize them there.
+
+### Lua
+
+- Each file has one job and opens with a comment that says what it is. A pure file also says why: "No WoW API here: everything that comes from the game is passed in, so this file can be unit tested outside the game." Then `local _, ns = ...` (`local addonName, ns = ...` only where the name is used, as in `Core.lua`).
+- Files share state only through `ns`. The only globals the addon writes are its SavedVariables and the frames that need a name.
+- Names:
+  - exported functions are `ns.PascalCase` (`ns.GetTotemReplacement`), exported data tables `ns.UPPER_SNAKE` (`ns.COLOR_KINDS`);
+  - a file's constants and lookup tables are `UPPER_SNAKE` (`TOTEM_KINDS`, `KEY_DOWN_CHECKS`). Related numbers go on one line, under a comment that says what each is: `local ROW_HEIGHT, SECTION_HEADER_HEIGHT, SECTION_GAP = 24, 26, 6`;
+  - local functions are `PascalCase` (`ExtractRemaining`, `CanReplace`), and so are parameters that hold a function (`GetText`, `FoldCase`, `Add`);
+  - local variables, a file's state, table fields and saved settings are `camelCase` (`selectedTab`, `wellFedMinutes`, `disabledTabs`);
+  - line kinds, settings tabs and color sections are `camelCase` string keys (`spellDamage`, `alchemyAttack`, `totemHp5`), the same key wherever it is used;
+  - a Blizzard text and the addon's English for it go in pairs: `labelGlobal` and `label`, `titleGlobal` and `title`;
+  - only frames that need a global name get one, starting with `StatsTrimmer` (`StatsTrimmerOptionsFrame`, `$parentTab1`); the rest are anonymous.
+- A file that calls `ns` helpers often keeps them in locals at its top (`local StatLine = ns.StatLine`). Those helpers come from files earlier in the `.toc`.
+- Rules never guess. They return `nil` to keep the original line, `{}` to remove it, or the compact lines. Any doubt (two possible owners, a missing number, a cooldown they don't know) is `nil`.
+- Nothing is matched by English text: recognition uses the client's strings and the numbers (see [How a line is matched](#how-a-line-is-matched)).
+- Line pre-calls return `false` early on anything unexpected, `true` only after adding their lines, and never change `lineData`. Game-facing code checks `ns.db`, which is nil until `ADDON_LOADED`; the window's code runs after it, so it doesn't check.
+- Code that needs a file new in the `.toc` checks that its functions exist (`not ns.GetTotemReplacement`): `/reload` runs without that file until the client restarts (see [The Language setting](#the-language-setting)).
+- Blizzard's functions are hooked (`hooksecurefunc`, `HookScript`), never replaced, and each hook is installed once. Tables keyed by other addons' frames are weak-keyed: `setmetatable({}, { __mode = "k" })`.
+- The window is built from Blizzard templates and atlases (see `OptionsWindow.lua` in [Architecture](#architecture)). Widths come from the texts (`SetTextToFit`, `GetUnboundedStringWidth`), and layout numbers are named constants at the top of the file.
+- Generated files start with `-- Generated by scripts/<name>.ps1 …` and "Don't edit it by hand": change the generator and run it again. `coverage.ps1` counts them apart by that first line.
+- Comments are English sentences above each function, table and constant that isn't obvious. They say what it is and why, with real examples in quotes (`"+10 spell damage"`, `"(1 |4Sec:Sec; Cooldown)"`). No LuaDoc annotations and no TODOs. A change that makes a comment wrong fixes it.
+
+### Specs
+
+The rules in [Tests](#tests) apply. Besides:
+
+- A spec is named after the file it tests, `spec/<file>_spec.lua` in snake case (`totem_rules_spec.lua` for `TotemRules.lua`); `addon_load_spec.lua` loads the whole `.toc`. The generators' specs are in `spec/generators/`.
+- A spec file opens with what it tests and where its texts come from: "Real cases seen in-game on an esES client", or that a text is made up.
+- `describe` names the subject and `it` finishes the sentence: `describe("food lines that keep their text")`, `it("when its cooldown is 1 of a longer unit")`. One scenario per `it`.
+- Game-facing specs build a fresh world in `before_each` (`wow = fakes.NewWoW()`, `ns = helpers.StartStatsTrimmer(wow)`). Saved settings go in `wow.env.StatsTrimmerDB` before it starts.
+- Expected lines are written out, in esES with the game's real text when it is known, through a small helper: `L("health", "+530 health (24 sec)")`. A loop over cases puts the case in what it compares, so a failure says which one: `assert.are.same({ spellID, true }, { spellID, lines ~= nil })`.
+
+### Scripts
+
+- PowerShell 7. A script opens with a comment that says what it does, with a `Usage:` line, then a typed `param()` block whose defaults come from `$PSScriptRoot`, then `$ErrorActionPreference = "Stop"`.
+- Functions use approved Verb-Noun names (`Read-Table`, `ConvertTo-LuaString`, `Resolve-Duration`); variables are `camelCase`.
+- Errors are `throw` with a full sentence that says what was left untouched: "…so $Output is left as it is".
+- Generators read and check everything before writing anything, compare their result with the file it replaces, and refuse an empty result or removals unless `-AcceptRemovals` says they are expected. They write UTF-8 without BOM, with LF, then format the file with StyLua when it is installed.
+- Bash scripts use small `snake_case` functions and `set -euo pipefail` (`test-release.sh` leaves out `-e` so it can count failures).
+- `test-generators.ps1` and `test-release.sh` print `ok    <name>` or `FAIL  <name>` per case and exit with 1 when any failed.
+
+### Docs and changelog
+
+- This guide changes in the same change as the code it describes: the file's bullet in [Architecture](#architecture), the feature's section and any count it gives.
+- A choice the user made is written "User decision (YYYY-MM-DD): …".
+- Plain English sentences. Examples in English and esES, with the game's real texts.
+- Every change players can see goes in `CHANGELOG.md` under `## Unreleased`, in the same pull request: what changes, with an example line. When the `.toc` gains or renames a file, it says to restart the game instead of using `/reload`. `README.md` and `docs/curseforge/StatsTrimmer.md` follow the same changes.
+
+### A new kind of line
+
+How the Misc and Totems tabs were added, in order:
+
+1. The data: a generator in `scripts/update-*.ps1`, its fixtures (`spec/fixtures/<name>/`), its spec (`spec/generators/`) and its cases in `test-generators.ps1`. Running it writes `StatsTrimmer/<Name>Data.lua`.
+2. The rules, in a pure file with its spec.
+3. The `.toc`, with both new files, and the check for `/reload` above.
+4. `Config.lua`: the tab in `ns.SETTINGS_TABS`, its color sections, its kinds with their samples, and their default colors. New stats get their English in `ns.ENGLISH_NAMES` (`Util.lua`). New Blizzard strings go in `update-locales.ps1`, which then writes `Locales.lua` again.
+5. `Tooltip.lua`: the pre-call. New WoW globals go in `.luacheckrc`, and new APIs in `spec/fakes.lua`.
+6. `OptionsWindow.lua`: the preview.
+7. The specs that load the whole addon: `addon_load_spec.lua`, `config_spec.lua`, `tooltip_spec.lua` and `options_window_spec.lua`.
+8. This guide, `CHANGELOG.md`, `README.md` and the CurseForge description.
 
 ## Commits
 
@@ -702,3 +768,5 @@ Format `type(scope): message`, in English.
 - `scope` is always present. It is free-form and names what the change touches, e.g. `ui`, `tooltip`, `rules`, `luacheck`.
 
 Example: `fix(tooltip): match spell power line on esES client`.
+
+Each change has its branch from `main`: `feat/<topic>`, `fix/<topic>`, `chore/<topic>`, or `release/vX.Y.Z` for a release (see [CI and releases](#ci-and-releases)). Its pull request is squash-merged into `main`. Its title becomes `main`'s commit, with the pull request's number: a sentence that says what changes for players, "Compact scroll and other consumable lines, in a Misc tab (v0.7.0)", or, for a pull request of one fix or chore, its commit's `type(scope): message`.

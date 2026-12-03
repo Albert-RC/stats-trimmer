@@ -25,8 +25,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$root = Split-Path -Parent $PSScriptRoot
-$downloads = Join-Path ([System.IO.Path]::GetTempPath()) "StatsTrimmer-TotemData"
+. (Join-Path $PSScriptRoot "GeneratorCommon.ps1")
 
 # The tables the script reads, with the columns it reads from each
 $tableColumns = [ordered]@{
@@ -71,55 +70,12 @@ $enhancingMultiplier = 1.15
 $guardianMultiplier = 1.20
 $restorativeMultiplier = 1.25
 
-class SkipSpell : System.Exception {
-	SkipSpell([string]$message) : base($message) {}
-}
-
-# A table's rows, downloaded or from -From. Stops when it has no rows or lacks a column the script reads.
-function Read-Table([string]$name) {
-	if ($From) {
-		$file = Join-Path $From "$name.csv"
-	}
-	else {
-		$file = Join-Path $downloads "$name.csv"
-		$url = "https://wago.tools/db2/$name/csv?build=$Build&locale=enUS"
-		Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
-	}
-	$rows = @(Import-Csv -Path $file -Encoding utf8)
-	if ($rows.Count -eq 0) {
-		throw "$name has no rows"
-	}
-	$columns = $rows[0].PSObject.Properties.Name
-	$missing = @($tableColumns[$name] | Where-Object { $columns -notcontains $_ })
-	if ($missing.Count -gt 0) {
-		throw "$name has no $($missing -join ', ') column"
-	}
-	return $rows
-}
-
-function ConvertTo-LuaString([string]$text) {
-	$escaped = $text.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n')
-	return '"' + $escaped + '"'
-}
-
-function ConvertTo-LuaValue($value) {
-	if ($value -is [bool]) {
-		return $value.ToString().ToLower()
-	}
-	if ($value -is [string]) {
-		return ConvertTo-LuaString $value
-	}
-	return [string]$value
-}
-
 # 1. The tables
-if (-not $From) {
-	New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-}
+$tables = Open-TableSource $From $Build $tableColumns
 try {
 	$totemSpells = [System.Collections.Generic.List[string]]::new()
 	$seenTotems = @{}
-	foreach ($row in Read-Table "SpellTotems") {
+	foreach ($row in Read-Table $tables "SpellTotems") {
 		if (($shamanTotemCategories -contains $row.RequiredTotemCategoryID_0 -or $shamanTotemCategories -contains $row.RequiredTotemCategoryID_1) -and -not $seenTotems.ContainsKey($row.SpellID)) {
 			$seenTotems[$row.SpellID] = $true
 			$totemSpells.Add($row.SpellID)
@@ -127,58 +83,38 @@ try {
 	}
 
 	$spellNames = @{}
-	foreach ($row in Read-Table "SpellName") {
+	foreach ($row in Read-Table $tables "SpellName") {
 		$spellNames[$row.ID] = $row.Name_lang
 	}
 
 	$descriptions = @{}
 	$subtexts = @{}
-	foreach ($row in Read-Table "Spell") {
+	foreach ($row in Read-Table $tables "Spell") {
 		$descriptions[$row.ID] = $row.Description_lang
 		$subtexts[$row.ID] = $row.NameSubtext_lang
 	}
 
-	$spellEffects = @{} # spell -> effect index -> row
-	foreach ($row in Read-Table "SpellEffect") {
-		if ($row.DifficultyID -eq "0") {
-			if (-not $spellEffects.ContainsKey($row.SpellID)) {
-				$spellEffects[$row.SpellID] = @{}
-			}
-			$spellEffects[$row.SpellID][$row.EffectIndex] = $row
-		}
-	}
-
-	$durationsByIndex = @{}
-	foreach ($row in Read-Table "SpellDuration") {
-		$durationsByIndex[$row.ID] = [int]$row.Duration
-	}
-	$durations = @{} # spell -> milliseconds
-	foreach ($row in Read-Table "SpellMisc") {
-		if ($row.DifficultyID -eq "0" -and $durationsByIndex.ContainsKey($row.DurationIndex)) {
-			$durations[$row.SpellID] = $durationsByIndex[$row.DurationIndex]
-		}
-	}
+	$spellEffects = Read-SpellEffects $tables
+	$durations = Read-SpellDurations $tables
 
 	$radiiByIndex = @{}
-	foreach ($row in Read-Table "SpellRadius") {
+	foreach ($row in Read-Table $tables "SpellRadius") {
 		$radiiByIndex[$row.ID] = [double]$row.Radius
 	}
 
-	$descVarsById = @{}
-	foreach ($row in Read-Table "SpellDescriptionVariables") {
-		$descVarsById[$row.ID] = $row.Variables
+	$descriptionVariablesById = @{}
+	foreach ($row in Read-Table $tables "SpellDescriptionVariables") {
+		$descriptionVariablesById[$row.ID] = $row.Variables
 	}
-	$spellDescVars = @{}
-	foreach ($row in Read-Table "SpellXDescriptionVariables") {
-		if ($descVarsById.ContainsKey($row.SpellDescriptionVariablesID)) {
-			$spellDescVars[$row.SpellID] = $descVarsById[$row.SpellDescriptionVariablesID]
+	$spellDescriptionVariables = @{}
+	foreach ($row in Read-Table $tables "SpellXDescriptionVariables") {
+		if ($descriptionVariablesById.ContainsKey($row.SpellDescriptionVariablesID)) {
+			$spellDescriptionVariables[$row.SpellID] = $descriptionVariablesById[$row.SpellDescriptionVariablesID]
 		}
 	}
 }
 finally {
-	if (-not $From) {
-		Remove-Item -Recurse -Force $downloads -ErrorAction SilentlyContinue
-	}
+	Close-TableSource $tables
 }
 
 $problems = @()
@@ -193,48 +129,31 @@ $missingTotemEffects = @($totemSpells | Where-Object { -not $spellEffects.Contai
 if ($missingTotemEffects.Count -gt 0) {
 	$problems += "SpellEffect lacks totem spells $($missingTotemEffects -join ', ')"
 }
-$missingRefEffects = [System.Collections.Generic.HashSet[string]]::new()
+$missingReferences = [System.Collections.Generic.HashSet[string]]::new()
 foreach ($spell in $totemSpells) {
-	$desc = $descriptions[$spell]
-	if (-not $desc) {
+	$description = $descriptions[$spell]
+	if (-not $description) {
 		continue
 	}
-	foreach ($match in [regex]::Matches($desc, '\$(\d+)[asmtMrdo]')) {
-		$ref = $match.Groups[1].Value
-		if (-not $spellEffects.ContainsKey($ref)) {
-			$null = $missingRefEffects.Add($ref)
+	foreach ($match in [regex]::Matches($description, '\$(\d+)[asmtMrdo]')) {
+		$reference = $match.Groups[1].Value
+		if (-not $spellEffects.ContainsKey($reference)) {
+			$null = $missingReferences.Add($reference)
 		}
 	}
 }
-if ($missingRefEffects.Count -gt 0) {
-	$sortedRefs = @($missingRefEffects | Sort-Object { [int]$_ })
-	$problems += "SpellEffect lacks referenced spells $($sortedRefs -join ', ')"
+if ($missingReferences.Count -gt 0) {
+	$sortedReferences = @($missingReferences | Sort-Object { [int]$_ })
+	$problems += "SpellEffect lacks referenced spells $($sortedReferences -join ', ')"
 }
 if ($problems.Count -gt 0) {
 	throw "The tables don't agree, so $Output is left as it is: $($problems -join '. ')"
 }
 
-function Get-Effect([string]$spell, [int]$oneBasedIndex) {
-	$effects = $spellEffects[$spell]
-	$effect = if ($effects) { $effects[[string]($oneBasedIndex - 1)] }
-	if (-not $effect) {
-		throw [SkipSpell]::new("spell $spell has no effect $oneBasedIndex")
-	}
-	return $effect
-}
-
-function Get-BasePoints($effect) {
-	$points = [double]$effect.EffectBasePointsF
-	if ($points -ne [math]::Floor($points)) {
-		throw [SkipSpell]::new("spell $($effect.SpellID) has fractional base points")
-	}
-	return [int]$points
-}
-
 function Get-EffectRadius($effect) {
-	foreach ($idx in @($effect.EffectRadiusIndex_0, $effect.EffectRadiusIndex_1)) {
-		if ($idx -and $idx -ne "0" -and $radiiByIndex.ContainsKey($idx)) {
-			$radius = $radiiByIndex[$idx]
+	foreach ($index in @($effect.EffectRadiusIndex_0, $effect.EffectRadiusIndex_1)) {
+		if ($index -and $index -ne "0" -and $radiiByIndex.ContainsKey($index)) {
+			$radius = $radiiByIndex[$index]
 			if ($radius -gt 0 -and $radius -eq [math]::Floor($radius)) {
 				return [int]$radius
 			}
@@ -245,46 +164,53 @@ function Get-EffectRadius($effect) {
 
 # The totem's duration in minutes or seconds, as the client writes it for $d or ${$d-1}
 function Resolve-TotemDuration([string]$spell, [string]$text) {
-	$ms = $durations[$spell]
-	if (-not $ms -or $ms -le 0) {
+	$milliseconds = $durations[$spell]
+	if (-not $milliseconds -or $milliseconds -le 0) {
 		throw [SkipSpell]::new("spell $spell has no duration")
 	}
 	if ($text.Contains('${$d-1}')) {
-		$seconds = ($ms / 1000) - 1
+		$seconds = ($milliseconds / 1000) - 1
 		if ($seconds -le 0 -or $seconds -ne [math]::Floor($seconds) -or $seconds -ge 60) {
-			throw [SkipSpell]::new("spell $spell lasts $ms ms with `${`$d-1}")
+			throw [SkipSpell]::new("spell $spell lasts $milliseconds ms with `${`$d-1}")
 		}
 		return @{ token = '${$d-1}'; unit = "seconds"; number = [int]$seconds }
 	}
 	if ($text -match '\$d\b') {
-		if ($ms -lt 60000 -and $ms % 1000 -eq 0) {
-			return @{ token = '$d'; unit = "seconds"; number = [int]($ms / 1000) }
+		if ($milliseconds -lt 60000 -and $milliseconds % 1000 -eq 0) {
+			return @{ token = '$d'; unit = "seconds"; number = [int]($milliseconds / 1000) }
 		}
-		if ($ms -ge 60000 -and $ms -lt 3600000 -and $ms % 60000 -eq 0) {
-			return @{ token = '$d'; unit = "minutes"; number = [int]($ms / 60000) }
+		if ($milliseconds -ge 60000 -and $milliseconds -lt 3600000 -and $milliseconds % 60000 -eq 0) {
+			return @{ token = '$d'; unit = "minutes"; number = [int]($milliseconds / 60000) }
 		}
-		throw [SkipSpell]::new("spell $spell lasts $ms ms")
+		throw [SkipSpell]::new("spell $spell lasts $milliseconds ms")
 	}
 	throw [SkipSpell]::new("description has no duration token")
 }
 
 # Highest numeric multiplier in a spell's SpellDescriptionVariables (e.g. 1.12 for Flametongue, 1.30 for Windfury)
 function Get-MaxMultiplier([string]$spell) {
-	$vars = $spellDescVars[$spell]
-	if (-not $vars) {
+	$variables = $spellDescriptionVariables[$spell]
+	if (-not $variables) {
 		throw [SkipSpell]::new("spell $spell has no SpellDescriptionVariables")
 	}
 	$max = 1.0
-	foreach ($match in [regex]::Matches($vars, '\$\{(\d+(?:\.\d+)?)\}')) {
-		$val = [double]$match.Groups[1].Value
-		if ($val -gt $max) {
-			$max = $val
+	foreach ($match in [regex]::Matches($variables, '\$\{(\d+(?:\.\d+)?)\}')) {
+		$multiplier = [double]$match.Groups[1].Value
+		if ($multiplier -gt $max) {
+			$max = $multiplier
 		}
 	}
 	if ($max -le 1.0) {
 		throw [SkipSpell]::new("spell $spell has no multiplier > 1 in SpellDescriptionVariables")
 	}
 	return $max
+}
+
+# The highest value a multiplier gives, rounded up. The product is rounded to a few decimals first, which it has
+# exactly (whole base points or a division by 25, times a multiplier with two decimals), as its binary float may be
+# just over: 25 * 1.12 is 28.000000000000004, whose ceiling would be 29.
+function Get-ScaledMaximum([double]$value) {
+	return [int][math]::Ceiling([math]::Round($value, 6))
 }
 
 # Checks that no unrecognized variable tokens or literal digits remain in the description after stripping the
@@ -297,7 +223,7 @@ function Assert-NoExtraTokens([string]$residual) {
 
 # 2. Converts one Shaman totem spell into its TotemData entry, or throws SkipSpell with why it keeps its text
 function Convert-Totem([string]$spell) {
-	$summon = Get-Effect $spell 1
+	$summon = Get-Effect $spellEffects $spell 1
 	if ($summon.Effect -ne "28") {
 		throw [SkipSpell]::new("not a summon totem spell (effect $($summon.Effect))")
 	}
@@ -318,7 +244,7 @@ function Convert-Totem([string]$spell) {
 		throw [SkipSpell]::new("no area aura radius reference (`$<id>a1)")
 	}
 	$auraSpell = $radiusMatches[0].Groups[1].Value
-	$auraEffect = Get-Effect $auraSpell 1
+	$auraEffect = Get-Effect $spellEffects $auraSpell 1
 	$scope = $effectScopes[$auraEffect.Effect]
 	if (-not $scope) {
 		throw [SkipSpell]::new("not a party or raid buff aura (effect $($auraEffect.Effect))")
@@ -330,7 +256,27 @@ function Convert-Totem([string]$spell) {
 	$residual = [regex]::Replace($residual, '\$s1\b', '')
 	$residual = [regex]::Replace($residual, "\`$$auraSpell" + 'a1\b', '')
 
-	$entry = [ordered]@{}
+	# Checks that what is left of the description is these variables of the aura spell ("s1" for $8076s1) and
+	# nothing else
+	function Assert-AuraVariables([string[]]$variables) {
+		$tokens = @($variables | ForEach-Object { "\`$$auraSpell$_\b" })
+		if (@($tokens | Where-Object { $residual -notmatch $_ }).Count -gt 0) {
+			throw [SkipSpell]::new("description lacks " + (@($variables | ForEach-Object { "`$$auraSpell$_" }) -join " or "))
+		}
+		$rest = $residual
+		foreach ($token in $tokens) {
+			$rest = [regex]::Replace($rest, $token, '')
+		}
+		Assert-NoExtraTokens $rest
+	}
+	# The fields every entry starts with: the stat, the scope, the numbers the description shows (health, duration
+	# and these others), the totem's health, the radius and the duration
+	function New-TotemEntry([string]$stat, [int[]]$numbers = @()) {
+		$entry = [ordered]@{ stat = $stat; scope = $scope; numbers = @($health, $duration.number) + $numbers; health = $health; radius = $radius }
+		$entry[$duration.unit] = $duration.number
+		return $entry
+	}
+
 	switch ($auraEffect.EffectAura) {
 		"29" {
 			# MOD_STAT: Strength of Earth (0), Grace of Air (1)
@@ -338,19 +284,11 @@ function Convert-Totem([string]$spell) {
 			if (-not $stat) {
 				throw [SkipSpell]::new("unsupported stat misc $($auraEffect.EffectMiscValue_0)")
 			}
-			$token = "\`$$auraSpell" + 's1\b'
-			if ($residual -notmatch $token) {
-				throw [SkipSpell]::new("description lacks `$$auraSpell`s1")
-			}
-			Assert-NoExtraTokens ([regex]::Replace($residual, $token, ''))
+			Assert-AuraVariables "s1"
 			$base = Get-BasePoints $auraEffect
-			$entry.stat = $stat
-			$entry.scope = $scope
-			$entry.numbers = @($health, $duration.number)
-			$entry.radius = $radius
-			$entry[$duration.unit] = $duration.number
+			$entry = New-TotemEntry $stat
 			$entry.minValue = $base
-			$entry.maxValue = [int][math]::Ceiling($base * $enhancingMultiplier)
+			$entry.maxValue = Get-ScaledMaximum ($base * $enhancingMultiplier)
 		}
 		"22" {
 			# MOD_RESISTANCE: Fire (4), Nature (8), Frost (16)
@@ -358,61 +296,34 @@ function Convert-Totem([string]$spell) {
 			if (-not $stat) {
 				throw [SkipSpell]::new("unsupported resistance school $($auraEffect.EffectMiscValue_0)")
 			}
-			$token = "\`$$auraSpell" + 's1\b'
-			if ($residual -notmatch $token) {
-				throw [SkipSpell]::new("description lacks `$$auraSpell`s1")
-			}
-			Assert-NoExtraTokens ([regex]::Replace($residual, $token, ''))
+			Assert-AuraVariables "s1"
 			$base = Get-BasePoints $auraEffect
-			$entry.stat = $stat
-			$entry.scope = $scope
-			$entry.numbers = @($health, $duration.number, $base)
-			$entry.radius = $radius
-			$entry[$duration.unit] = $duration.number
+			$entry = New-TotemEntry $stat $base
 			$entry.value = $base
 		}
 		{ $_ -in @("14", "113") } {
 			# MOD_DAMAGE_TAKEN (14, Stoneskin) and MOD_RANGED_DAMAGE_TAKEN (113, Windwall)
 			$stat = if ($auraEffect.EffectAura -eq "14") { "ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT" } else { "RANGED_DAMAGE_TOOLTIP" }
-			$token = "\`$$auraSpell" + 's1\b'
-			if ($residual -notmatch $token) {
-				throw [SkipSpell]::new("description lacks `$$auraSpell`s1")
-			}
-			Assert-NoExtraTokens ([regex]::Replace($residual, $token, ''))
+			Assert-AuraVariables "s1"
 			$base = [math]::Abs((Get-BasePoints $auraEffect))
-			$entry.stat = $stat
-			$entry.scope = $scope
-			$entry.numbers = @($health, $duration.number)
-			$entry.radius = $radius
-			$entry[$duration.unit] = $duration.number
+			$entry = New-TotemEntry $stat
 			$entry.minValue = $base
-			$entry.maxValue = [int][math]::Ceiling($base * $guardianMultiplier)
+			$entry.maxValue = Get-ScaledMaximum ($base * $guardianMultiplier)
 			$entry.minus = $true
 		}
 		{ $_ -in @("8", "24") } {
 			# PERIODIC_HEAL (8, Healing Stream) and PERIODIC_ENERGIZE (24, Mana Spring / Mana Tide)
-			$periodMs = [int]$auraEffect.EffectAuraPeriod
-			if ($periodMs -le 0 -or $periodMs % 1000 -ne 0) {
-				throw [SkipSpell]::new("aura spell $auraSpell has period $periodMs ms")
+			$periodMilliseconds = [int]$auraEffect.EffectAuraPeriod
+			if ($periodMilliseconds -le 0 -or $periodMilliseconds % 1000 -ne 0) {
+				throw [SkipSpell]::new("aura spell $auraSpell has period $periodMilliseconds ms")
 			}
-			$perSeconds = [int]($periodMs / 1000)
-			$sToken = "\`$$auraSpell" + 's1\b'
-			$tToken = "\`$$auraSpell" + 't1\b'
-			if ($residual -notmatch $sToken -or $residual -notmatch $tToken) {
-				throw [SkipSpell]::new("description lacks `$$auraSpell`s1 or `$$auraSpell`t1")
-			}
-			$residual = [regex]::Replace($residual, $sToken, '')
-			$residual = [regex]::Replace($residual, $tToken, '')
-			Assert-NoExtraTokens $residual
+			$perSeconds = [int]($periodMilliseconds / 1000)
+			Assert-AuraVariables "s1", "t1"
 			$base = Get-BasePoints $auraEffect
-			$entry.stat = if ($auraEffect.EffectAura -eq "8") { "HP5" } else { "MP5" }
-			$entry.scope = $scope
-			$entry.numbers = @($health, $duration.number, $perSeconds)
-			$entry.radius = $radius
-			$entry[$duration.unit] = $duration.number
+			$entry = New-TotemEntry $(if ($auraEffect.EffectAura -eq "8") { "HP5" } else { "MP5" }) $perSeconds
 			$entry.minValue = $base
 			if ($auraEffect.EffectAura -eq "24") {
-				$entry.maxValue = [int][math]::Ceiling($base * $restorativeMultiplier)
+				$entry.maxValue = Get-ScaledMaximum ($base * $restorativeMultiplier)
 			}
 			$entry.perSeconds = $perSeconds
 		}
@@ -422,59 +333,51 @@ function Convert-Totem([string]$spell) {
 			if (-not $spellEffects.ContainsKey($procSpell)) {
 				throw [SkipSpell]::new("proc spell $procSpell missing from SpellEffect")
 			}
-			$mult = Get-MaxMultiplier $spell
-			$proc0 = Get-Effect $procSpell 1
-			if ($proc0.Effect -eq "3") {
+			$multiplier = Get-MaxMultiplier $spell
+			$procEffect = Get-Effect $spellEffects $procSpell 1
+			if ($procEffect.Effect -eq "3") {
 				# Flametongue: Dummy proc spell, formula ${$procSpell m1/77*$<mult>-1} to ${$procSpell M1/25*$<mult>}
 				$pattern = '\$\{\$' + $procSpell + 'm1/(\d+)\*\$<mult>-(\d+)\}\s+to\s+\$\{\$' + $procSpell + 'M1/(\d+)\*\$<mult>\}'
 				if ($residual -notmatch $pattern) {
 					throw [SkipSpell]::new("Flametongue formula not matched in description")
 				}
-				$minDiv, $minSub, $maxDiv = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3]
+				$minDivisor, $minSubtrahend, $maxDivisor = [int]$Matches[1], [int]$Matches[2], [int]$Matches[3]
 				Assert-NoExtraTokens ([regex]::Replace($residual, $pattern, ''))
-				$bp = [double](Get-BasePoints $proc0)
-				$entry.stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT"
-				$entry.scope = $scope
-				$entry.numbers = @($health, $duration.number)
-				$entry.radius = $radius
-				$entry[$duration.unit] = $duration.number
-				$entry.minValue = [int][math]::Floor($bp / $minDiv - $minSub)
-				$entry.maxValue = [int][math]::Ceiling($bp / $maxDiv * $mult)
+				$basePoints = [double](Get-BasePoints $procEffect)
+				$entry = New-TotemEntry "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT"
+				$entry.minValue = [int][math]::Floor($basePoints / $minDivisor - $minSubtrahend)
+				$entry.maxValue = Get-ScaledMaximum ($basePoints / $maxDivisor * $multiplier)
 				$entry.range = $true
 			}
-			elseif ($proc0.EffectAura -eq "99") {
+			elseif ($procEffect.EffectAura -eq "99") {
 				# Windfury: Aura 99 (Mod Attack Power) + Effect 19 (Extra Attacks)
-				$proc1 = Get-Effect $procSpell 2
-				if ($proc1.Effect -ne "19") {
-					throw [SkipSpell]::new("proc spell $procSpell effect 2 is not extra attacks (effect $($proc1.Effect))")
+				$extraAttacksEffect = Get-Effect $spellEffects $procSpell 2
+				if ($extraAttacksEffect.Effect -ne "19") {
+					throw [SkipSpell]::new("proc spell $procSpell effect 2 is not extra attacks (effect $($extraAttacksEffect.Effect))")
 				}
 				if ($residual -notmatch '(\d+)% chance') {
 					throw [SkipSpell]::new("Windfury description lacks proc chance")
 				}
 				$procChance = [int]$Matches[1]
-				$extraToken = "\`$$procSpell" + 's2\b'
-				$apToken = '\$\{\$' + $procSpell + 'm1\*\$<mult>\}'
-				if ($residual -notmatch $extraToken -or $residual -notmatch $apToken) {
+				$extraAttacksToken = "\`$$procSpell" + 's2\b'
+				$attackPowerToken = '\$\{\$' + $procSpell + 'm1\*\$<mult>\}'
+				if ($residual -notmatch $extraAttacksToken -or $residual -notmatch $attackPowerToken) {
 					throw [SkipSpell]::new("Windfury description lacks extra attack or AP token")
 				}
-				$residual = [regex]::Replace($residual, '(\d+)% chance', 'chance')
-				$residual = [regex]::Replace($residual, $extraToken, '')
-				$residual = [regex]::Replace($residual, $apToken, '')
-				Assert-NoExtraTokens $residual
-				$baseAP = Get-BasePoints $proc0
-				$extraAttacks = Get-BasePoints $proc1
-				$entry.stat = "ITEM_MOD_MELEE_ATTACK_POWER_SHORT"
-				$entry.scope = $scope
-				$entry.numbers = @($health, $duration.number, $procChance, $extraAttacks)
-				$entry.radius = $radius
-				$entry[$duration.unit] = $duration.number
-				$entry.minValue = $baseAP
-				$entry.maxValue = [int][math]::Ceiling($baseAP * $mult)
+				$rest = [regex]::Replace($residual, '(\d+)% chance', 'chance')
+				$rest = [regex]::Replace($rest, $extraAttacksToken, '')
+				$rest = [regex]::Replace($rest, $attackPowerToken, '')
+				Assert-NoExtraTokens $rest
+				$attackPower = Get-BasePoints $procEffect
+				$extraAttacks = Get-BasePoints $extraAttacksEffect
+				$entry = New-TotemEntry "ITEM_MOD_MELEE_ATTACK_POWER_SHORT" $procChance, $extraAttacks
+				$entry.minValue = $attackPower
+				$entry.maxValue = Get-ScaledMaximum ($attackPower * $multiplier)
 				$entry.procChance = $procChance
 				$entry.extraAttacks = $extraAttacks
 			}
 			else {
-				throw [SkipSpell]::new("unsupported proc spell $procSpell (effect $($proc0.Effect), aura $($proc0.EffectAura))")
+				throw [SkipSpell]::new("unsupported proc spell $procSpell (effect $($procEffect.Effect), aura $($procEffect.EffectAura))")
 			}
 		}
 		default {
@@ -503,22 +406,17 @@ foreach ($spell in ($totemSpells | Sort-Object { [int]$_ })) {
 if ($converted.Count -eq 0) {
 	throw "No totem spell could be converted, so $Output is left as it is"
 }
-$previous = @()
-if (Test-Path $Output) {
-	$previous = @(Select-String -Path $Output -Pattern '^\s*\[(\d+)\] = \{' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+$removals = @{
+	Previous = Get-GeneratedSpells $Output
+	Current = @($converted | ForEach-Object { $_.spell })
+	Label = "totem"
+	Entries = "totem spells"
+	Reasons = $skipped
+	Gone = "(no longer a Shaman totem spell)"
+	Kept = "$Output is left as it is"
+	AcceptRemovals = $AcceptRemovals
 }
-$current = @($converted | ForEach-Object { $_.spell })
-$removed = @($previous | Where-Object { $current -notcontains $_ })
-foreach ($spell in @($current | Where-Object { $previous -notcontains $_ })) {
-	Write-Output "  added totem $spell"
-}
-foreach ($spell in $removed) {
-	$reason = if ($skipped.Contains($spell)) { $skipped[$spell] } else { "(no longer a Shaman totem spell)" }
-	Write-Output "  removed totem $spell $reason"
-}
-if ($removed.Count -gt 0 -and -not $AcceptRemovals) {
-	throw "$($removed.Count) totem spells would be removed, so $Output is left as it is. Run again with -AcceptRemovals if that is expected."
-}
+Assert-NoRemovals @removals
 
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add("-- Generated by scripts/update-totems.ps1 from the spell tables of build $Build")
@@ -529,6 +427,7 @@ $lines.Add("-- Shaman totem spell (the spellID of its tooltip) -> what its descr
 $lines.Add("--   stat          GlobalString key for the stat name, or `"HP5`" / `"MP5`"")
 $lines.Add("--   scope         `"PARTY`" or `"RAID`" (from the area aura's Effect 35 or 65)")
 $lines.Add("--   numbers       fixed numbers the description shows (health, duration, and any fixed stat, period or proc numbers)")
+$lines.Add("--   health        totem health points (from the summon effect's base points)")
 $lines.Add("--   radius        base area radius in yards (talents and set bonuses may raise it in the tooltip)")
 $lines.Add("--   minutes       duration in minutes, or seconds when under a minute")
 $lines.Add("--   value         fixed stat value, when talents don't change it")
@@ -540,31 +439,13 @@ $lines.Add("--   procChance    proc chance percentage for Windfury")
 $lines.Add("--   extraAttacks  extra attacks granted by Windfury")
 $lines.Add("ns.TOTEMS = {")
 foreach ($item in $converted) {
-	$data = $item.data
 	$lines.Add("`t-- $($item.label)")
-	$fields = [System.Collections.Generic.List[string]]::new()
-	foreach ($key in $data.Keys) {
-		$val = $data[$key]
-		if ($null -eq $val -or ($val -is [bool] -and -not $val)) {
-			continue
-		}
-		if ($key -eq "numbers") {
-			$fields.Add("numbers = { " + ($val -join ", ") + " }")
-		}
-		else {
-			$fields.Add("$key = $(ConvertTo-LuaValue $val)")
-		}
-	}
-	$lines.Add("`t[$($item.spell)] = { " + ($fields -join ", ") + " },")
+	$lines.Add("`t[$($item.spell)] = $(ConvertTo-LuaTable $item.data),")
 }
 $lines.Add("}")
 
-[System.IO.File]::WriteAllText($Output, ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
-if (Get-Command stylua -ErrorAction SilentlyContinue) {
-	stylua --config-path (Join-Path $root "stylua.toml") $Output
-}
 Write-Output ("{0} totem spells, {1} left with their original text:" -f $converted.Count, $skipped.Count)
 foreach ($spell in $skipped.Keys) {
 	Write-Output "  $spell $($skipped[$spell])"
 }
-Write-Output "Wrote $Output"
+Write-GeneratedFile $Output $lines

@@ -3,7 +3,8 @@
 # Usage: ./scripts/test-generators.ps1
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$work = Join-Path ([System.IO.Path]::GetTempPath()) "StatsTrimmer-GeneratorTests"
+# A folder of its own, so that two runs don't share one
+$work = Join-Path ([System.IO.Path]::GetTempPath()) ("StatsTrimmer-GeneratorTests-" + [System.IO.Path]::GetRandomFileName())
 $failures = 0
 
 # A copy of these parameters with others set or replaced
@@ -76,8 +77,7 @@ function Edit-Csv([string]$file, [scriptblock]$change) {
 
 Push-Location $root
 try {
-	Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-	New-Item -ItemType Directory -Force -Path $work | Out-Null
+	New-Item -ItemType Directory -Path $work | Out-Null
 	$foods = Join-Path $work "FoodData.lua"
 	$alchemy = Join-Path $work "AlchemyData.lua"
 	$misc = Join-Path $work "MiscData.lua"
@@ -263,6 +263,37 @@ try {
 			throw "it changed $output"
 		}
 		Assert-Written (Invoke-Generator "update-locales.ps1" (With $parameters @{ AcceptRemovals = $true }))
+	}
+
+	# What the generators share, in GeneratorCommon.ps1
+	Test-Case "a generator writes a relative -Output under the current location" {
+		$folder = Join-Path $work ([System.IO.Path]::GetRandomFileName())
+		New-Item -ItemType Directory -Path $folder | Out-Null
+		Push-Location $folder
+		try {
+			Assert-Written (Invoke-Generator "update-totems.ps1" @{ From = (Join-Path $root "spec/fixtures/totems"); Output = "Relative.lua" })
+		}
+		finally {
+			Pop-Location
+		}
+		if (-not (Test-Path (Join-Path $folder "Relative.lua"))) {
+			throw "it isn't in $folder"
+		}
+	}
+	Test-Case "a generator stops when StyLua can't format what it wrote" {
+		# A StyLua that fails, found before the real one
+		$tools = Join-Path $work ([System.IO.Path]::GetRandomFileName())
+		New-Item -ItemType Directory -Path $tools | Out-Null
+		Set-Content -Path (Join-Path $tools "stylua.ps1") -Value "exit 2"
+		$path = $env:PATH
+		$env:PATH = $tools + [System.IO.Path]::PathSeparator + $env:PATH
+		try {
+			$refused = Invoke-Generator "update-totems.ps1" @{ From = "spec/fixtures/totems"; Output = (Join-Path $work "Unformatted.lua") }
+		}
+		finally {
+			$env:PATH = $path
+		}
+		Assert-Refused $refused "StyLua couldn't format"
 	}
 }
 finally {

@@ -138,5 +138,5 @@ function ns.GetTotemReplacement(text, entry)
 	else
 		table.insert(lines, StatLine(kind, value, entry.stat, false, details))
 	end
-	return AppendTotemLines(lines, entry.scope, yards, entry.minutes, entry.seconds)
+	return AppendTotemLines(lines, entry.health, entry.scope, yards, entry.minutes, entry.seconds)
 end

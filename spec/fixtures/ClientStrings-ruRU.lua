@@ -19,6 +19,7 @@ return {
 		DAMAGE = "Урон",
 		EXTRA_ATTACKS = "Дополнит. атаки",
 		HEALTH = "Здоровье",
+		HP_TEMPLATE = "Здоровье: %d",
 		INT_SPELL_DURATION_HOURS = "%d ч",
 		INT_SPELL_DURATION_MIN = "%d мин",
 		INT_SPELL_DURATION_SEC = "%d сек",
