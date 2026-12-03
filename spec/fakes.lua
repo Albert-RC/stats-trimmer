@@ -370,8 +370,8 @@ function Frame:ClearLines()
 	self.lines = {}
 end
 
-function Frame:AddLine(text, r, g, b)
-	table.insert(self.lines, { text = text, r = r, g = g, b = b })
+function Frame:AddLine(text, r, g, b, wrap)
+	table.insert(self.lines, { text = text, r = r, g = g, b = b, wrap = wrap })
 end
 
 function Frame:NumLines()
@@ -403,7 +403,8 @@ function Frame:ProcessInfo(info)
 		end
 		if not consumed then
 			local color = lineData.leftColor or self.wow.env.NORMAL_FONT_COLOR
-			self:AddLine(lineData.leftText, color:GetRGB())
+			local r, g, b = color:GetRGB()
+			self:AddLine(lineData.leftText, r, g, b, lineData.wrapText)
 		end
 	end
 	for _, postCall in ipairs(self.wow.postCalls) do
@@ -450,13 +451,6 @@ function Frame:RefreshData()
 	end
 end
 
--- Like GameTooltipDataMixin:RefreshDataNextUpdate: schedules a rebuild for Blizzard's secure OnUpdate; in specs
--- it runs right away so callers can inspect the rebuilt lines, and counts calls in refreshNextUpdateCount.
-function Frame:RefreshDataNextUpdate()
-	self.refreshNextUpdateCount = self.refreshNextUpdateCount + 1
-	self:RefreshData()
-end
-
 -- Like CreateFrame: named frames also become globals of the world's environment, and "$parent" in a name is the
 -- parent's name
 function fakes.NewFrame(wow, frameType, name, parent, template)
@@ -474,7 +468,6 @@ function fakes.NewFrame(wow, frameType, name, parent, template)
 		points = {},
 		shown = frameType ~= "GameTooltip",
 		refreshCount = 0,
-		refreshNextUpdateCount = 0,
 	}, FrameMeta)
 	if frameType == "GameTooltip" then
 		frame.lines = {}
@@ -533,10 +526,10 @@ function fakes.ShowSpell(wow, tooltip, owner, anchorType, data, getterName, gett
 	tooltip:ProcessInfo({ tooltipData = data, getterName = getterName, getterArgs = getterArgs })
 end
 
--- Appends item data to a shown tooltip, after its lines, like Blizzard's comparison tooltips and AppendInfo
-function fakes.AppendItem(wow, tooltip, data)
+-- Appends item or spell data to a shown tooltip, after its lines, like Blizzard's comparison tooltips and AppendInfo
+function fakes.AppendItem(wow, tooltip, data, getterName, getterArgs)
 	data.type = data.type or wow.env.Enum.TooltipDataType.Item
-	tooltip:ProcessInfo({ tooltipData = data, append = true })
+	tooltip:ProcessInfo({ tooltipData = data, append = true, getterName = getterName, getterArgs = getterArgs })
 end
 
 -- Frames created by the addon with a given template or text, in creation order
@@ -577,7 +570,6 @@ function fakes.NewWoW(options)
 		items = {}, -- link -> GetItemStats result
 		guids = {}, -- guid -> link
 		totems = {}, -- slot -> { haveTotem, name, start, duration, icon, modRate, spellID }
-		inCombat = false,
 		keysDown = {}, -- "CTRL" / "ALT" / "SHIFT" -> true
 		secretTexts = {}, -- text -> true: issecretvalue reports it as a secret
 		cursor = { 0, 0 },
@@ -864,9 +856,6 @@ function fakes.NewWoW(options)
 			totem.icon,
 			totem.modRate or 1,
 			totem.spellID
-	end
-	env.InCombatLockdown = function()
-		return wow.inCombat == true
 	end
 	env.GetCursorPosition = function()
 		return wow.cursor[1], wow.cursor[2]

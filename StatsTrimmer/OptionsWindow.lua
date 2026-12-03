@@ -537,7 +537,7 @@ local function SetLanguage(language)
 	end
 	SetupKeyMenu()
 	RefreshPreview()
-	ns.RefreshItemTooltips()
+	ns.RefreshTooltips()
 end
 
 local function CreateLanguageRow(above)
@@ -591,7 +591,7 @@ local function CreateTabSettings()
 	-- The click has already toggled the box
 	compactCheckbox:SetScript("OnClick", function(checkbox)
 		ns.db.disabledTabs[ns.SETTINGS_TABS[selectedTab].key] = not checkbox:GetChecked() or nil
-		ns.RefreshItemTooltips()
+		ns.RefreshTooltips()
 	end)
 
 	splitCheckbox = CreateCheckbox()
@@ -600,7 +600,7 @@ local function CreateTabSettings()
 	splitCheckbox:SetScript("OnClick", function(checkbox)
 		ns.db.splitSpellPower = checkbox:GetChecked()
 		RefreshPreview()
-		ns.RefreshItemTooltips()
+		ns.RefreshTooltips()
 	end)
 end
 

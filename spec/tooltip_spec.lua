@@ -73,6 +73,18 @@ describe("Tooltip line pre-call", function()
 		}, lines)
 	end)
 
+	it("forwards wrapText from the original line data to AddLine", function()
+		local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:cosedora" })
+		preCall(tooltip, { leftText = COSEDORA_LINE, leftColor = fakes.Color(0, 1, 0), wrapText = true })
+		assert.is_true(tooltip.lines[1].wrap)
+		assert.is_true(tooltip.lines[2].wrap)
+
+		ns.db = nil
+		local fallback = fakes.ItemTooltip(wow, { hyperlink = "item:cosedora" })
+		preCall(fallback, { leftText = COSEDORA_LINE, leftColor = fakes.Color(0, 1, 0), wrapText = true })
+		assert.is_true(fallback.lines[1].wrap)
+	end)
+
 	it("leaves equip lines alone while the combat tab's checkbox is cleared", function()
 		ns.db.disabledTabs.combat = true
 		local consumed, lines = ProcessLine(wow, preCall, COSEDORA_LINE)
@@ -797,6 +809,27 @@ describe("Shaman totem spell descriptions", function()
 			AssertUntouched(ProcessSpell(STR_ES, 25361, nil, tooltip))
 		end)
 
+		it("when the tooltip is a talent tooltip (GetTraitEntry)", function()
+			local tideR1 = "Invoca un Tótem Marea de maná con 5 p. de salud a los pies del taumaturgo durante 12 s que "
+				.. "restaura 88 p. de maná cada 3 s a los miembros del grupo en un radio de 30 m."
+			local tideR2 = "Invoca un Tótem Marea de maná con 5 p. de salud a los pies del taumaturgo durante 12 s que "
+				.. "restaura 133 p. de maná cada 3 s a los miembros del grupo en un radio de 30 m."
+			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_RIGHT", {
+				id = 16190,
+				lines = { { leftText = "Tótem Marea de maná" }, SpellLine(tideR1) },
+			}, "GetTraitEntry", { 1001, 1 })
+			wow.env.GameTooltip:AddLine("Siguiente rango:")
+			fakes.AppendItem(wow, wow.env.GameTooltip, {
+				type = wow.env.Enum.TooltipDataType.Spell,
+				id = 17354,
+				lines = { SpellLine(tideR2) },
+			}, "GetTraitEntry", { 1001, 2 })
+			assert.are.same(
+				{ "Tótem Marea de maná", tideR1, "Siguiente rango:", tideR2 },
+				Texts(wow.env.GameTooltip.lines)
+			)
+		end)
+
 		it("when an active totem's spell ID is a secret or its slot isn't a number", function()
 			wow.totems[2] = { haveTotem = true, spellID = 10408 }
 			wow.secretTexts[10408] = true
@@ -1181,7 +1214,7 @@ describe("Tooltip refresh on modifier changes", function()
 			return { leftText = text, type = wow.env.Enum.TooltipDataLineType.SpellDescription }
 		end
 
-		it("uses RefreshDataNextUpdate on GameTooltip for a totem spell", function()
+		it("switches a SpellBook or Trainer totem tooltip at once", function()
 			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
 				id = 25361,
 				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
@@ -1193,19 +1226,29 @@ describe("Tooltip refresh on modifier changes", function()
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.equal(1, wow.env.GameTooltip.refreshNextUpdateCount)
 			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.GameTooltip))
 
 			wow.keysDown.CTRL = nil
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
-			assert.are.equal(2, wow.env.GameTooltip.refreshNextUpdateCount)
 			assert.are.same(
 				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 				Texts(wow.env.GameTooltip)
 			)
 		end)
 
-		it("uses RefreshDataNextUpdate on GameTooltip for an active totem", function()
+		it("leaves an action bar or totem bar tooltip alone so GameTooltip_OnUpdate rebuilds it securely", function()
+			local actionButton = wow.env.CreateFrame("Button")
+			actionButton.UpdateTooltip = function() end
+			fakes.ShowSpell(wow, wow.env.GameTooltip, actionButton, "ANCHOR_RIGHT", {
+				id = 25361,
+				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
+			})
+			wow.keysDown.CTRL = true
+			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
+			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
+		end)
+
+		it("leaves an active totem tooltip alone so TotemButtonMixin:OnUpdate rebuilds it securely", function()
 			wow.totems[2] = { haveTotem = true, spellID = 10408 }
 			fakes.ShowSpell(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
 				type = wow.env.Enum.TooltipDataType.Totem,
@@ -1218,11 +1261,10 @@ describe("Tooltip refresh on modifier changes", function()
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.equal(1, wow.env.GameTooltip.refreshNextUpdateCount)
-			assert.are.same({ "Tótem Piel de piedra", SKIN_ES }, Texts(wow.env.GameTooltip))
+			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
 		end)
 
-		it("uses RefreshData on ItemRefTooltip for a totem spell link", function()
+		it("switches a totem spell link in ItemRefTooltip at once", function()
 			fakes.ShowSpell(wow, wow.env.ItemRefTooltip, wow.env.UIParent, "ANCHOR_PRESERVE", {
 				id = 25361,
 				lines = { { leftText = "Tótem Fuerza de la tierra" }, SpellLine(STR_ES) },
@@ -1234,61 +1276,35 @@ describe("Tooltip refresh on modifier changes", function()
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.equal(1, wow.env.ItemRefTooltip.refreshCount)
-			assert.are.equal(0, wow.env.ItemRefTooltip.refreshNextUpdateCount)
 			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.ItemRefTooltip))
 		end)
 
-		it("refreshes a talent tooltip via owner:SetTooltipInternal and compacts both current and next rank", function()
+		it("leaves a talent tooltip alone without touching its owner", function()
 			local traitButton = wow.env.CreateFrame("Button")
-			traitButton.rebuildCount = 0
-			function traitButton:SetTooltipInternal()
-				self.rebuildCount = self.rebuildCount + 1
-				fakes.ShowSpell(wow, wow.env.GameTooltip, self, "ANCHOR_RIGHT", {
-					id = 16190,
-					lines = { { leftText = "Tótem Marea de maná" }, SpellLine(TIDE_R1) },
-				}, "GetTraitEntry", { 1001, 1 })
-				wow.env.GameTooltip:AddLine("Siguiente rango:")
-				fakes.AppendItem(wow, wow.env.GameTooltip, {
-					type = wow.env.Enum.TooltipDataType.Spell,
-					id = 17354,
-					lines = { SpellLine(TIDE_R2) },
-				})
-			end
-			traitButton:SetTooltipInternal()
-			assert.are.same({
-				"Tótem Marea de maná",
-				"+146.7 MP5",
-				"5 p. de salud",
-				"Grupo",
-				"30 m",
-				"12 s",
-				"Siguiente rango:",
-				"+221.7 MP5",
-				"5 p. de salud",
-				"Grupo",
-				"30 m",
-				"12 s",
-			}, Texts(wow.env.GameTooltip))
+			traitButton.mouseOver = true
+			traitButton.enterCount = 0
+			traitButton:SetScript("OnEnter", function(self)
+				self.enterCount = self.enterCount + 1
+			end)
+			fakes.ShowSpell(wow, wow.env.GameTooltip, traitButton, "ANCHOR_RIGHT", {
+				id = 16190,
+				lines = { { leftText = "Tótem Marea de maná" }, SpellLine(TIDE_R1) },
+			}, "GetTraitEntry", { 1001, 1 })
+			wow.env.GameTooltip:AddLine("Siguiente rango:")
+			fakes.AppendItem(wow, wow.env.GameTooltip, {
+				type = wow.env.Enum.TooltipDataType.Spell,
+				id = 17354,
+				lines = { SpellLine(TIDE_R2) },
+			}, "GetTraitEntry", { 1001, 2 })
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.equal(2, traitButton.rebuildCount)
+			assert.are.equal(0, traitButton.enterCount)
 			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
-			assert.are.equal(0, wow.env.GameTooltip.refreshNextUpdateCount)
-			assert.are.same({
-				"Tótem Marea de maná",
-				TIDE_R1,
-				"Siguiente rango:",
-				TIDE_R2,
-			}, Texts(wow.env.GameTooltip))
-
-			-- Skips during combat lockdown so the trait button isn't tainted
-			wow.inCombat = true
-			wow.keysDown.CTRL = nil
-			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
-			assert.are.equal(2, traitButton.rebuildCount)
-			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
+			assert.are.same(
+				{ "Tótem Marea de maná", TIDE_R1, "Siguiente rango:", TIDE_R2 },
+				Texts(wow.env.GameTooltip)
+			)
 		end)
 	end)
 

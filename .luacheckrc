@@ -23,7 +23,6 @@ read_globals = {
 	"GetLocale",
 	"GetTotemInfo",
 	"hooksecurefunc",
-	"InCombatLockdown",
 	"issecretvalue",
 	"issecurevariable",
 	"IsAltKeyDown",
