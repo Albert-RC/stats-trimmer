@@ -74,7 +74,7 @@ Raid
 5 min
 ```
 
-- Every compact line starts with `+` (or `-` for damage-reduction totems): it shows what the item or totem adds to the stat, like Blizzard's item comparison. The original "up to" describes spell coefficients (how much of the bonus each spell gets), not the stat itself.
+- Every stat line starts with `+` (or `-` for damage-reduction totems): it shows what the item or totem adds to the stat, like Blizzard's item comparison. Windfury's proc line adds a chance prefix (`20%: +1 extra attacks`), and totem metadata lines (`5 health`, `Raid`, `30 yd`, `5 min`) stand on their own. The original "up to" describes spell coefficients (how much of the bonus each spell gets), not the stat itself.
 - The original line must be recognized in **every client locale**, so nothing may match English text only.
 - The compact lines use Blizzard's own stat names, in lowercase, in the language chosen in the addon (the client's by default): `+10 daño con hechizos` on esES, `+10 spell damage` in English. German keeps Blizzard's capitals, as its nouns are capitalized: `+10 Zauberschaden`. MP5 and HP5 read the same in every language. See [Localization](#localization).
 
@@ -209,7 +209,7 @@ UI rule: use Blizzard templates wherever possible; don't hand-roll frames or bac
 
 ### Tooltip mechanism
 
-Verified against the `forever` branch of [wow-ui-source](https://github.com/Gethe/wow-ui-source) (builds 1.60.1.70291, 1.60.1.70338, 1.60.1.70425 and 1.60.1.70938):
+Verified against the `forever` branch of [wow-ui-source](https://github.com/Gethe/wow-ui-source) (builds 1.60.1.70291, 1.60.1.70338, 1.60.1.70425, 1.60.1.70938 and 1.60.1.71139):
 
 - Item tooltips are data-driven. `Blizzard_GameTooltip` only ships the Mainline variant, where `GameTooltipTemplate` uses `GameTooltipDataMixin` and `ShoppingTooltipTemplate` uses `TooltipDataHandlerMixin`.
 - `TooltipDataProcessor.AddLinePreCall(lineType, func(tooltip, lineData))`: if `func` returns `true`, the original line is not added (`TooltipDataHandlerMixin:ProcessLineData` in `Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua`). Addon callbacks run insecurely through an attribute delegate, but they can still consume the line.
@@ -225,7 +225,7 @@ The equip `lineData` only has `type`, `leftText`, `leftColor` (green) and `wrapT
 
 Use lines are different (seen in a `C_TooltipInfo.GetBagItem` dump on 2026-10-15): their type is `ItemSpellTriggerOnUse` (44) and their `lineData` has the item spell's `spellID`, so the second pre-call is registered on that type. The spell ID says whether it is a food's (`ns.FOODS`), a potion's, elixir's or flask's (`ns.ALCHEMY`), or a scroll's or other consumable's (`ns.MISC`).
 
-Shaman totem spell descriptions have type `SpellDescription` (34, checked in game on build 1.60.1.71139): `tooltipData.type` is `Spell` (1) with `tooltipData.id == spellID` (for SpellBook, ActionBar, Totem Bar, Trainer and `ItemRefTooltip`; `GetTraitEntry` talent tooltips are skipped), or `Totem` (10) where `GetTotemInfo(slot)` gives the active totem's spell ID. The third pre-call is registered on `SpellDescription`.
+Shaman totem spell descriptions have type `SpellDescription` (34, checked in game on build 1.60.1.71139): `tooltipData.type` is `Spell` (1) with `tooltipData.id == spellID` (for SpellBook, ActionBar, Totem Bar, Trainer and `ItemRefTooltip`; `GetTraitEntry` talent tooltips are skipped), or `Totem` (18) where `GetTotemInfo(slot)` gives the active totem's spell ID. The third pre-call is registered on `SpellDescription`.
 
 ### Other addons' tooltips
 
@@ -518,15 +518,15 @@ User decision (2026-12-03): compact tooltips for the 12 Shaman buff totem famili
 Verified in game on build 1.60.1.71139 (and Forever's DB2 tables of build 1.60.1.70938):
 
 - Spell tooltips from SpellBook (`GetSpellBookItem`), ActionBar (`GetAction`), Totem Bar (`MultiCastActionBarFrame`), Trainer (`GetTrainerService`) and chat links (`ItemRefTooltip`) emit the totem's description as `Enum.TooltipDataLineType.SpellDescription` (34), with `tooltipData.type == Spell` (1) and `tooltipData.id == spellID`. Talent tooltips (`GetTraitEntry`) are skipped on purpose (user decision, 2026-12-03) so they keep Blizzard's full text and avoid tainting `Blizzard_SharedTalentUI`.
-- Active totems (`TooltipDataType.Totem`, 10) carry the slot in `tooltipInfo.getterArgs[1]`; `GetTotemInfo(slot)` returns the spell ID as its 6th value.
+- Active totems (`TooltipDataType.Totem`, 18) carry the slot in `tooltipInfo.getterArgs[1]`; `GetTotemInfo(slot)` returns the spell ID as its 7th value.
 - `C_Spell.GetSpellDescription` returns `""` on the referenced aura spells (`8076`, `5672`, etc.), whose text lives in `AuraDescription_lang`, so dynamic values (talents like Enhancing Totems, Guardian Totems, Restorative Totems, Improved Weapon Totems, Totemic Mastery, Tier 1 3-piece bonus and Spell Power scaling on Healing Stream) are read directly from the resolved `lineData.leftText`.
 
 ### TotemData.lua
 
-`scripts/update-totems.ps1 [-Build <build>] [-From <folder>] [-Output <file>] [-AcceptRemovals]` generates `StatsTrimmer/TotemData.lua` from Forever's `Spell`, `SpellEffect`, `SpellMisc`, `SpellDuration` and `SpellRadius` tables on wago.tools.
+`scripts/update-totems.ps1 [-Build <build>] [-From <folder>] [-Output <file>] [-AcceptRemovals]` generates `StatsTrimmer/TotemData.lua` from Forever's `SpellTotems`, `SpellName`, `Spell`, `SpellEffect`, `SpellMisc`, `SpellDuration`, `SpellRadius`, `SpellDescriptionVariables` and `SpellXDescriptionVariables` tables on wago.tools.
 
 - It resolves the 46 buff totem spells across the 12 families: Strength of Earth (5), Stoneskin (6), Frost Resistance (3), Flametongue (4), Fire Resistance (3), Healing Stream (5), Mana Spring (4), Mana Tide (4), Grace of Air (3), Nature Resistance (3), Windwall (3) and Windfury (3).
-- Each `ns.TOTEMS[spellID]` entry stores `{ stat, scope, numbers, health, radius, minutes | seconds, value | minValue/maxValue, perSeconds, procChance, minus, range }` — the fixed numbers the description always shows (e.g. totem health `5`, duration `5` or `12`, tick period `2` or `3`, Windfury's `20%` and `1`), the totem's health points (`5`), the base radius (`30`), and the exact talent-scaled `[minValue, maxValue]` bounds (unbounded `maxValue` for Healing Stream, which scales with Spell Power).
+- Each `ns.TOTEMS[spellID]` entry stores `{ stat, scope, numbers, health, radius, minutes | seconds, value | minValue/maxValue, perSeconds, procChance, extraAttacks, minus, range }` — the fixed numbers the description always shows (e.g. totem health `5`, duration `5` or `12`, tick period `2` or `3`, Windfury's `20%` and `1`), the totem's health points (`5`), the base radius (`30`), and the exact talent-scaled `[minValue, maxValue]` bounds (unbounded `maxValue` for Healing Stream, which scales with Spell Power).
 - Like the other generators, it checks required tables/columns and refuses empty results or unexpected spell removals unless `-AcceptRemovals` is passed.
 
 ### Matching a totem description
@@ -534,7 +534,7 @@ Verified in game on build 1.60.1.71139 (and Forever's DB2 tables of build 1.60.1
 `ns.GetTotemReplacement(text, entry)` (`TotemRules.lua`):
 
 1. Extracts every number from the description (stripping plural escapes and joining thousands separators) and removes the entry's fixed `numbers`; if any fixed number is missing, keeps the original text.
-2. Resolves the remaining numbers against the allowed radii (`radius`, `radius + 10` for Totemic Mastery, `radius + 20` for Tier 1 3P) and the entry's `[minValue, maxValue]` bounds. If zero or more than one valid assignment exists (for example, Healing Stream with `{30, 40}` where radius and tick heal could be swapped), it keeps the original text instead of guessing.
+2. Resolves the remaining numbers against the allowed radii (`radius`, `radius + 10` for Totemic Mastery or Tier 1 3P, `radius + 20` with both — Tier 1 isn't out yet on Forever, so its 3P bonus is unverified in game) and the entry's `[minValue, maxValue]` bounds. If zero or more than one valid assignment exists (for example, Healing Stream with `{30, 40}` where radius and tick heal could be swapped), it keeps the original text instead of guessing.
 3. Emits each benefit and metadata piece on its own line:
 
 | Totem | English | esES |

@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Stats Trimmer
-## Notes: Rewrites verbose stat lines in item tooltips into compact ones.
+## Notes: Rewrites verbose stat lines in item and totem tooltips into compact ones.
 ## Author: Albert-RC
 ## Version: 0.7.1
 ## X-License: MIT
