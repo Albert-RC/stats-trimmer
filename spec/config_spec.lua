@@ -151,6 +151,14 @@ describe("DEFAULTS", function()
 		end
 		assert.are.same(configured, produced)
 	end)
+	it("returns nil from GetSampleLine for kinds without a sample (totemParty, totemRaid)", function()
+		for _, kind in ipairs(ns.COLOR_KINDS) do
+			if not kind.sample then
+				assert.is_nil(ns.GetSampleLine(kind))
+				assert.are.same({}, ns.GetSampleLines(kind))
+			end
+		end
+	end)
 end)
 
 describe("color sections", function()
@@ -611,6 +619,15 @@ describe("LoadSettings", function()
 		assert.are.equal(200, settings.minimap.angle)
 		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = math.huge } }).minimap.angle)
 		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = -math.huge } }).minimap.angle)
+	end)
+	it("drops obsolete color keys while keeping unknown top-level keys", function()
+		local settings = ns.LoadSettings({
+			colors = { spellDamage = { r = 0.5, g = 0.5, b = 0.5 }, removedKind = { r = 1, g = 0, b = 0 } },
+			customExtra = "keep",
+		})
+		assert.is_nil(settings.colors.removedKind)
+		assert.are.same({ r = 0.5, g = 0.5, b = 0.5 }, settings.colors.spellDamage)
+		assert.are.equal("keep", settings.customExtra)
 	end)
 end)
 

@@ -28,23 +28,31 @@ local TOP_ROWS_LEFT, DROPDOWN_GAP = 70, 10
 local SWATCH_LEFT, SWATCH_SIZE, LABEL_GAP_LEFT, LABEL_GAP_RIGHT, RESET_RIGHT = 8, 16, 8, 6, 4
 local ROW_LEFT = SWATCH_LEFT + SWATCH_SIZE + LABEL_GAP_LEFT
 local ROW_RIGHT = LABEL_GAP_RIGHT + RESET_RIGHT
--- The scroll frame's inset in the colors panel
-local SCROLL_LEFT = 6
--- The preview tooltip's offset below its panel's top, its margin inside the panel, and the gap between totem cards
-local PREVIEW_TOP, PREVIEW_MARGIN = 34, 12
+-- The scroll frame's insets in the panels, and room on the right for the scroll bar
+local SCROLL_LEFT, SCROLL_TOP, SCROLL_BOTTOM, SCROLL_BAR_SPACE = 6, 32, 6, 26
+-- Panel header offsets, top rows vertical spacing, and dropdown widths
+local HEADER_LEFT, HEADER_TOP = 12, 10
+local KEY_ROW_TOP, HELP_GAP, LANGUAGE_GAP = 38, 8, 14
+local KEY_DROPDOWN_WIDTH, LANGUAGE_DROPDOWN_WIDTH = 110, 160
+-- The preview tooltip's offset below its panel's top, its margin inside the panel, and its frame level lift
+local PREVIEW_TOP, PREVIEW_MARGIN, PREVIEW_LEVEL_OFFSET = 34, 12, 10
 -- The first tab's offset from the window's bottom left, as Blizzard's inspect window has it
 local TAB_LEFT, TAB_TOP = 11, 2
 -- Color rows: the swatch (16px) and the Reset button share each row's vertical center. Section headers are
 -- ListHeaderThreeSliceTemplate's height.
 local ROW_HEIGHT, SECTION_HEADER_HEIGHT, SECTION_GAP = 24, 26, 6
--- The Reset buttons' height; their width follows their text (FitButton)
-local RESET_HEIGHT = 20
--- Room on the colors panel's right for the scroll bar
-local SCROLL_BAR_SPACE = 26
+-- Reset buttons' height and the "Reset these colors" button's height and bottom offset; widths follow their text
+local RESET_HEIGHT, RESET_ALL_HEIGHT, RESET_ALL_BOTTOM = 20, 22, 14
 -- Room around a button's text when it is sized to fit a translated label
 local BUTTON_TEXT_PADDING = 24
-local frame, previewTooltip, foodTooltip, alchemyTooltip, miscTooltip, keyDropdown, tabTitle, compactCheckbox
-local splitCheckbox
+-- Single-tooltip preview tabs, in tab order: key, global tooltip name and sample title
+local SINGLE_PREVIEWS = {
+	{ tab = "combat", frameName = "StatsTrimmerPreviewTooltip", title = "Sample Item" },
+	{ tab = "food", frameName = "StatsTrimmerFoodPreviewTooltip", title = "Sample Food" },
+	{ tab = "alchemy", frameName = "StatsTrimmerAlchemyPreviewTooltip", title = "Sample Potion" },
+	{ tab = "misc", frameName = "StatsTrimmerMiscPreviewTooltip", title = "Sample Consumable" },
+}
+local frame, previewPanel, keyDropdown, tabTitle, compactCheckbox, splitCheckbox
 local colorsPanel, colorRows, totemScrollFrame, totemScrollChild
 local swatches = {} -- kind key -> ColorSwatchTemplate button
 local rowParts = {} -- { kind, label, reset } of every color row, to size the colors panel
@@ -53,7 +61,6 @@ local sections = {} -- { group, header, body }, in COLOR_GROUPS order
 local translated = {} -- { widget, GetValue, Fit }: texts set again when the language changes
 local previewTooltips = {} -- single-tooltip SETTINGS_TABS key -> its preview tooltip
 local totemGroups = {} -- { element, header, cards = { { kind, tooltip } } }, in TOTEM_ELEMENTS order
-local totemTooltipsByKey = {} -- totem kind key -> its preview tooltip
 local totemElementByKey = {} -- totem kind key -> TOTEM_ELEMENTS key
 -- Expanded elements in the totems preview (independent of the colors panel; multiple may be open at once)
 local expandedTotemElements = { earth = true }
@@ -157,16 +164,70 @@ local function GetSampleLines(language)
 	return sampleLines[language]
 end
 
+-- Fills one single-tooltip preview (`spec` from SINGLE_PREVIEWS) with its header and its tab's sample lines.
+-- Returns the preview panel width it needs (including side margins) and its tooltip height.
+local function FillSinglePreview(spec, language, everything, lines)
+	local tooltip = previewTooltips[spec.tab]
+	tooltip:SetOwner(previewPanel, "ANCHOR_NONE")
+	tooltip:ClearAllPoints()
+	tooltip:SetPoint("TOPLEFT", previewPanel, "TOPLEFT", PREVIEW_MARGIN, -PREVIEW_TOP)
+	if spec.tab == "combat" then
+		tooltip:AddLine(spec.title, 0.12, 1, 0)
+		tooltip:AddLine(Text("ITEM_BIND_ON_EQUIP", "Binds when equipped", language), 1, 1, 1)
+		tooltip:AddLine(ns.FormatLine(5, false, Text("ITEM_MOD_STAMINA_SHORT", "Stamina", language)), 1, 1, 1)
+	else
+		tooltip:AddLine(spec.title, 1, 1, 1)
+	end
+	for _, line in ipairs(lines) do
+		if kindTabs[line.owner] == spec.tab then
+			local hidden = (ns.db.splitSpellPower and line.kind == "spellPower") or IsCollapsed(kindGroups[line.owner])
+			if everything or not hidden then
+				local color = ns.db.colors[line.kind]
+				tooltip:AddLine(line.text, color.r, color.g, color.b)
+			end
+		end
+	end
+	-- A GameTooltip takes its size when shown
+	tooltip:Show()
+	local width, height = tooltip:GetWidth() + 2 * PREVIEW_MARGIN, tooltip:GetHeight()
+	tooltip:SetShown(spec.tab == SelectedTabKey())
+	return width, height
+end
+
+-- Fills the totem preview cards: all of them when `allCards`, or only expanded elements' on a live update
+local function FillTotemCards(language, lines, allCards)
+	local activeCards = {}
+	for _, group in ipairs(totemGroups) do
+		if allCards or expandedTotemElements[group.element.key] then
+			for _, card in ipairs(group.cards) do
+				local sample = card.kind.sample
+				card.tooltip:SetOwner(totemScrollChild, "ANCHOR_NONE")
+				card.tooltip:AddLine(Text(sample.titleGlobal, sample.title, language), 1, 1, 1)
+				activeCards[card.kind.key] = card.tooltip
+			end
+		end
+	end
+	for _, line in ipairs(lines) do
+		local target = activeCards[line.owner]
+		if target then
+			local color = line.kind and ns.db.colors[line.kind] or NORMAL_FONT_COLOR
+			target:AddLine(line.text, color.r, color.g, color.b)
+		end
+	end
+end
+
 -- Lays out the totems preview sections inside `totemScrollChild`: 4 element headers (Earth, Fire, Water, Air),
 -- each toggled independently, with each expanded element's totems shown one per row as separate tooltips.
--- Measures the widest card (plus scroll bar room); height scrolls inside `totemScrollFrame` without growing the
--- window.
-local function LayoutTotemGroups(shown)
+-- When `measureAll`, measures every card's width (plus scroll bar room); height scrolls inside `totemScrollFrame`
+-- without growing the window.
+local function LayoutTotemGroups(shown, measureAll)
 	local width = 0
-	for _, group in ipairs(totemGroups) do
-		for _, card in ipairs(group.cards) do
-			card.tooltip:Show()
-			width = math.max(width, card.tooltip:GetWidth())
+	if measureAll then
+		for _, group in ipairs(totemGroups) do
+			for _, card in ipairs(group.cards) do
+				card.tooltip:Show()
+				width = math.max(width, card.tooltip:GetWidth())
+			end
 		end
 	end
 
@@ -184,6 +245,7 @@ local function LayoutTotemGroups(shown)
 		y = y - SECTION_HEADER_HEIGHT
 		for _, card in ipairs(group.cards) do
 			if expanded then
+				card.tooltip:Show()
 				y = y - SECTION_GAP
 				card.tooltip:ClearAllPoints()
 				card.tooltip:SetPoint("TOPLEFT", totemScrollChild, "TOPLEFT", 0, y)
@@ -194,54 +256,40 @@ local function LayoutTotemGroups(shown)
 	end
 	totemScrollChild:SetHeight(-y)
 	totemScrollFrame:SetShown(shown)
-	return width + SCROLL_LEFT + SCROLL_BAR_SPACE - 2 * PREVIEW_MARGIN, 0
+	return width + SCROLL_LEFT + SCROLL_BAR_SPACE, 0
 end
 
--- Fills the preview tooltips, in the chosen language or `language`: the sample item's, with the combat tab's
--- lines, the sample food's, with the food tab's, the sample potion's, with the alchemy tab's, the sample
--- consumable's, with the misc tab's, and collapsible element groups of separate totem tooltips for the totems tab.
--- Only the shown tab's preview shows. Unless `everything`, they leave out collapsed sections, and split spell
--- power, which looks like the spell damage and healing samples already there. Returns the room the preview takes:
--- the largest of the tabs' previews, which take turns in the same place, so switching tabs doesn't resize the
--- window.
-local function FillPreview(language, everything)
-	local panel = previewTooltip:GetParent()
-	for _, tooltip in pairs(previewTooltips) do
-		tooltip:SetOwner(panel, "ANCHOR_NONE")
-		tooltip:ClearAllPoints()
-		tooltip:SetPoint("TOPLEFT", panel, "TOPLEFT", PREVIEW_MARGIN, -PREVIEW_TOP)
-	end
-	previewTooltip:AddLine("Sample Item", 0.12, 1, 0)
-	previewTooltip:AddLine(Text("ITEM_BIND_ON_EQUIP", "Binds when equipped", language), 1, 1, 1)
-	previewTooltip:AddLine(ns.FormatLine(5, false, Text("ITEM_MOD_STAMINA_SHORT", "Stamina", language)), 1, 1, 1)
-	foodTooltip:AddLine("Sample Food", 1, 1, 1)
-	alchemyTooltip:AddLine("Sample Potion", 1, 1, 1)
-	miscTooltip:AddLine("Sample Consumable", 1, 1, 1)
-	for _, group in ipairs(totemGroups) do
-		for _, card in ipairs(group.cards) do
-			local sample = card.kind.sample
-			card.tooltip:SetOwner(totemScrollChild, "ANCHOR_NONE")
-			card.tooltip:AddLine(Text(sample.titleGlobal, sample.title, language), 1, 1, 1)
+-- Fills the preview tooltips, in the chosen language or `language`: the single-tooltip tabs and the collapsible
+-- element groups of separate totem tooltips. Only the shown tab's preview shows. When `onlyShown` (a live color
+-- pick or totem accordion toggle), only the shown tab's visible tooltips are rebuilt. Otherwise every tab is filled
+-- and measured (leaving out collapsed sections and split spell power unless `everything`), returning the needed
+-- preview panel width and content height so switching tabs doesn't resize the window.
+local function FillPreview(language, everything, onlyShown)
+	local lines = GetSampleLines(language or ns.GetLanguage())
+	local activeTab = SelectedTabKey()
+	if onlyShown then
+		if activeTab == "totems" then
+			FillTotemCards(language, lines, false)
+			LayoutTotemGroups(true, false)
+		else
+			for _, spec in ipairs(SINGLE_PREVIEWS) do
+				if spec.tab == activeTab then
+					FillSinglePreview(spec, language, false, lines)
+					break
+				end
+			end
 		end
+		return
 	end
 
-	for _, line in ipairs(GetSampleLines(language or ns.GetLanguage())) do
-		local hidden = (ns.db.splitSpellPower and line.kind == "spellPower") or IsCollapsed(kindGroups[line.owner])
-		if everything or not hidden then
-			local color = line.kind and ns.db.colors[line.kind] or NORMAL_FONT_COLOR
-			local target = totemTooltipsByKey[line.owner] or previewTooltips[kindTabs[line.owner]]
-			target:AddLine(line.text, color.r, color.g, color.b)
-		end
-	end
 	local width, height = 0, 0
-	for tabKey, tooltip in pairs(previewTooltips) do
-		-- A GameTooltip takes its size when shown
-		tooltip:Show()
-		width = math.max(width, tooltip:GetWidth())
-		height = math.max(height, tooltip:GetHeight())
-		tooltip:SetShown(tabKey == SelectedTabKey())
+	for _, spec in ipairs(SINGLE_PREVIEWS) do
+		local tabWidth, tabHeight = FillSinglePreview(spec, language, everything, lines)
+		width = math.max(width, tabWidth)
+		height = math.max(height, tabHeight)
 	end
-	local totemsWidth, totemsHeight = LayoutTotemGroups(SelectedTabKey() == "totems")
+	FillTotemCards(language, lines, true)
+	local totemsWidth, totemsHeight = LayoutTotemGroups(activeTab == "totems", true)
 	return math.max(width, totemsWidth), math.max(height, totemsHeight)
 end
 
@@ -272,9 +320,9 @@ local function MeasureReference()
 end
 
 -- Sizes the window to what it shows: the colors panel to its longest row in any tab, so no stat name is cut
--- off, and the window to that panel, the preview (`tooltipsWidth` and `tooltipsHeight`, from FillPreview), the
--- rows above them and the preview's height. The panels keep at least their reference size.
-local function FitWindow(tooltipsWidth, tooltipsHeight)
+-- off, and the window to that panel, the preview (`previewPanelWidth` and `previewContentHeight`, from
+-- FillPreview), the rows above them and the preview's height. The panels keep at least their reference size.
+local function FitWindow(previewPanelWidth, previewContentHeight)
 	local labelWidth, resetWidth = 0, 0
 	for _, row in ipairs(rowParts) do
 		labelWidth = math.max(labelWidth, row.label:GetUnboundedStringWidth())
@@ -300,12 +348,13 @@ local function FitWindow(tooltipsWidth, tooltipsHeight)
 		splitCheckbox:GetWidth() + splitCheckbox.Text:GetUnboundedStringWidth()
 	)
 	local topRowsWidth = TOP_ROWS_LEFT + widestTopRow + SIDE_MARGIN
-	local previewWidth = math.max(reference.previewWidth, tooltipsWidth) + 2 * PREVIEW_MARGIN
+	local previewWidth = math.max(reference.previewWidth, previewPanelWidth)
 	local panelsWidth = 2 * SIDE_MARGIN + colorsWidth + PANEL_GAP + previewWidth
-	local previewHeight = PREVIEW_TOP + math.max(reference.previewHeight, tooltipsHeight) + PREVIEW_MARGIN
+	local previewHeight = PREVIEW_TOP + math.max(reference.previewHeight, previewContentHeight) + PREVIEW_MARGIN
 	local width = math.max(MIN_WIDTH, topRowsWidth, panelsWidth)
 	local height = math.max(MIN_HEIGHT, TOP_HEIGHT + previewHeight + BOTTOM_HEIGHT)
-	totemScrollChild:SetWidth(width - 2 * SIDE_MARGIN - colorsWidth - PANEL_GAP - SCROLL_LEFT - SCROLL_BAR_SPACE)
+	local actualPreviewWidth = width - 2 * SIDE_MARGIN - colorsWidth - PANEL_GAP
+	totemScrollChild:SetWidth(actualPreviewWidth - SCROLL_LEFT - SCROLL_BAR_SPACE)
 	frame:SetSize(width, height)
 	-- The tabs extend below the frame. Include them in both the scale and the screen bounds, so they stay
 	-- visible on a small screen (a large UI scale) and when the window is dragged to the bottom edge.
@@ -317,18 +366,21 @@ local function FitWindow(tooltipsWidth, tooltipsHeight)
 	frame:SetScale(math.min(1, UIParent:GetWidth() / width, UIParent:GetHeight() / (height + tabsBelow)))
 end
 
--- The preview shows the sections that are open, and the window fits it. A color change keeps every size
--- (`keepSize`): the color picker changes the color on every move.
+-- The preview shows the sections that are open, and the window fits it. A color change or totem accordion toggle
+-- keeps every size (`keepSize`) and only rebuilds the shown tab's visible preview: the color picker changes the
+-- color on every move.
 local function RefreshPreview(keepSize)
-	if not (previewTooltip and frame:IsShown()) then
+	if not (previewPanel and frame:IsShown()) then
 		return
 	end
 	if not reference then
 		MeasureReference()
 	end
-	local tooltipsWidth, tooltipsHeight = FillPreview()
-	if not keepSize then
-		FitWindow(tooltipsWidth, tooltipsHeight)
+	if keepSize then
+		FillPreview(nil, false, true)
+	else
+		local panelWidth, contentHeight = FillPreview()
+		FitWindow(panelWidth, contentHeight)
 	end
 end
 
@@ -339,10 +391,14 @@ local function RefreshSwatches()
 	end
 end
 
-local function SetColor(kindKey, r, g, b)
+local function ApplyColor(kindKey, r, g, b)
 	local color = ns.db.colors[kindKey]
 	color.r, color.g, color.b = r, g, b
 	swatches[kindKey]:SetColorRGB(r, g, b)
+end
+
+local function SetColor(kindKey, r, g, b)
+	ApplyColor(kindKey, r, g, b)
 	RefreshPreview(true)
 end
 
@@ -375,10 +431,25 @@ end
 
 local function CreateHeader(parent, globalName, fallback)
 	local header = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-	header:SetPoint("TOPLEFT", 12, -10)
+	header:SetPoint("TOPLEFT", HEADER_LEFT, -HEADER_TOP)
 	Translate(header, function()
 		return Text(globalName, fallback)
 	end)
+end
+
+-- A collapsible section header built from Blizzard's three-slice header template
+local function CreateSectionHeader(parent, OnClick, GetLabel)
+	local header = CreateFrame("Button", nil, parent, "ListHeaderThreeSliceTemplate")
+	header:SetHeight(SECTION_HEADER_HEIGHT)
+	header:SetClickHandler(OnClick)
+	Translate(header.Name, GetLabel)
+	return header
+end
+
+-- Keeps a preview tooltip in the window's strata (below the DIALOG color picker) and above its inset panel
+local function StylePreviewTooltip(tooltip, panel)
+	tooltip:SetFrameStrata(frame:GetFrameStrata())
+	tooltip:SetFrameLevel(panel:GetFrameLevel() + PREVIEW_LEVEL_OFFSET)
 end
 
 local function CreateColorRow(parent, kind, y)
@@ -460,12 +531,9 @@ end
 -- A section: a header titled with Blizzard's name for it, which collapses and expands it, over its kinds'
 -- rows in COLOR_KINDS order
 local function CreateColorSection(group)
-	local header = CreateFrame("Button", nil, colorRows, "ListHeaderThreeSliceTemplate")
-	header:SetHeight(SECTION_HEADER_HEIGHT)
-	header:SetClickHandler(function()
+	local header = CreateSectionHeader(colorRows, function()
 		ToggleSection(group.key)
-	end)
-	Translate(header.Name, function()
+	end, function()
 		return Text(group.labelGlobal, group.label) .. (group.labelSuffix or "")
 	end)
 
@@ -508,11 +576,11 @@ end
 
 local function CreateOriginalTextRow()
 	local label
-	label, keyDropdown = CreateDropdownRow("Show original text while holding", 110)
-	label:SetPoint("TOPLEFT", TOP_ROWS_LEFT, -38)
+	label, keyDropdown = CreateDropdownRow("Show original text while holding", KEY_DROPDOWN_WIDTH)
+	label:SetPoint("TOPLEFT", TOP_ROWS_LEFT, -KEY_ROW_TOP)
 
 	local help = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	help:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -8)
+	help:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -HELP_GAP)
 	help:SetText("Hold the key over an item to see its original text. Shift also compares items.")
 	topRows.keyLabel, topRows.help = label, help
 	return help
@@ -541,8 +609,8 @@ local function SetLanguage(language)
 end
 
 local function CreateLanguageRow(above)
-	local label, dropdown = CreateDropdownRow("Language", 160)
-	label:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -14)
+	local label, dropdown = CreateDropdownRow("Language", LANGUAGE_DROPDOWN_WIDTH)
+	label:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -LANGUAGE_GAP)
 	topRows.languageLabel, topRows.languageDropdown = label, dropdown
 	MenuUtil.CreateRadioMenu(dropdown, function(language)
 		return ns.GetLanguage() == language
@@ -612,8 +680,8 @@ local function CreateColorsPanel()
 	CreateHeader(colorsPanel, "COLORS", "Colors")
 
 	local scrollFrame = CreateFrame("ScrollFrame", nil, colorsPanel, "ScrollFrameTemplate")
-	scrollFrame:SetPoint("TOPLEFT", SCROLL_LEFT, -32)
-	scrollFrame:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, 6)
+	scrollFrame:SetPoint("TOPLEFT", SCROLL_LEFT, -SCROLL_TOP)
+	scrollFrame:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, SCROLL_BOTTOM)
 	colorRows = CreateFrame("Frame", nil, scrollFrame)
 	for _, group in ipairs(ns.COLOR_GROUPS) do
 		CreateColorSection(group)
@@ -622,55 +690,45 @@ local function CreateColorsPanel()
 
 	-- Only the shown tab's colors
 	local resetShown = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	resetShown:SetHeight(22)
-	resetShown:SetPoint("BOTTOMLEFT", 12, 14)
+	resetShown:SetHeight(RESET_ALL_HEIGHT)
+	resetShown:SetPoint("BOTTOMLEFT", SIDE_MARGIN, RESET_ALL_BOTTOM)
 	Translate(resetShown, function()
 		return "Reset these colors"
 	end, FitButton)
 	resetShown:SetScript("OnClick", function()
 		for _, kind in ipairs(ns.COLOR_KINDS) do
 			if kindTabs[kind.key] == SelectedTabKey() then
-				ResetColor(kind.key)
+				local default = ns.GetDefaultColor(kind.key)
+				ApplyColor(kind.key, default.r, default.g, default.b)
 			end
 		end
+		RefreshPreview(true)
 	end)
 end
 
 local function CreatePreviewPanel()
-	local panel = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
-	panel:SetPoint("TOPLEFT", colorsPanel, "TOPRIGHT", PANEL_GAP, 0)
-	panel:SetPoint("BOTTOMRIGHT", -SIDE_MARGIN, BOTTOM_HEIGHT)
-	CreateHeader(panel, "PREVIEW", "Preview")
+	previewPanel = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+	previewPanel:SetPoint("TOPLEFT", colorsPanel, "TOPRIGHT", PANEL_GAP, 0)
+	previewPanel:SetPoint("BOTTOMRIGHT", -SIDE_MARGIN, BOTTOM_HEIGHT)
+	CreateHeader(previewPanel, "PREVIEW", "Preview")
 
-	-- Kept in the window's strata so the color picker (DIALOG) stays on top of them
-	previewTooltip = CreateFrame("GameTooltip", "StatsTrimmerPreviewTooltip", panel, "GameTooltipTemplate")
-	foodTooltip = CreateFrame("GameTooltip", "StatsTrimmerFoodPreviewTooltip", panel, "GameTooltipTemplate")
-	alchemyTooltip = CreateFrame("GameTooltip", "StatsTrimmerAlchemyPreviewTooltip", panel, "GameTooltipTemplate")
-	miscTooltip = CreateFrame("GameTooltip", "StatsTrimmerMiscPreviewTooltip", panel, "GameTooltipTemplate")
-	previewTooltips = {
-		combat = previewTooltip,
-		food = foodTooltip,
-		alchemy = alchemyTooltip,
-		misc = miscTooltip,
-	}
-	for _, tooltip in pairs(previewTooltips) do
-		tooltip:SetFrameStrata(frame:GetFrameStrata())
-		tooltip:SetFrameLevel(panel:GetFrameLevel() + 10)
+	for _, spec in ipairs(SINGLE_PREVIEWS) do
+		local tooltip = CreateFrame("GameTooltip", spec.frameName, previewPanel, "GameTooltipTemplate")
+		StylePreviewTooltip(tooltip, previewPanel)
+		previewTooltips[spec.tab] = tooltip
 	end
-	totemScrollFrame = CreateFrame("ScrollFrame", nil, panel, "ScrollFrameTemplate")
+
+	totemScrollFrame = CreateFrame("ScrollFrame", nil, previewPanel, "ScrollFrameTemplate")
 	totemScrollFrame:SetPoint("TOPLEFT", SCROLL_LEFT, -PREVIEW_TOP)
-	totemScrollFrame:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, 6)
+	totemScrollFrame:SetPoint("BOTTOMRIGHT", -SCROLL_BAR_SPACE, SCROLL_BOTTOM)
 	totemScrollChild = CreateFrame("Frame", nil, totemScrollFrame)
 	totemScrollFrame:SetScrollChild(totemScrollChild)
 	local totemIndex = 0
 	for _, element in ipairs(ns.TOTEM_ELEMENTS) do
-		local header = CreateFrame("Button", nil, totemScrollChild, "ListHeaderThreeSliceTemplate")
-		header:SetHeight(SECTION_HEADER_HEIGHT)
-		header:SetClickHandler(function()
+		local header = CreateSectionHeader(totemScrollChild, function()
 			expandedTotemElements[element.key] = not expandedTotemElements[element.key] or nil
 			RefreshPreview(true)
-		end)
-		Translate(header.Name, function()
+		end, function()
 			return Text(element.labelGlobal, element.label)
 		end)
 		local cards = {}
@@ -685,10 +743,8 @@ local function CreatePreviewPanel()
 						totemScrollChild,
 						"GameTooltipTemplate"
 					)
-					tooltip:SetFrameStrata(frame:GetFrameStrata())
-					tooltip:SetFrameLevel(panel:GetFrameLevel() + 10)
+					StylePreviewTooltip(tooltip, previewPanel)
 					table.insert(cards, { kind = kind, tooltip = tooltip })
-					totemTooltipsByKey[kind.key] = tooltip
 				end
 			end
 		end

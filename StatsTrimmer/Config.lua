@@ -149,12 +149,14 @@ end
 -- Every kind of replacement line, in settings order, grouped by section (`group`, a COLOR_GROUPS key).
 -- `stat` is the key of Blizzard's name for the row label (in the chosen language), with ns.ENGLISH_NAMES' as
 -- the English fallback, or `label` for a kind Blizzard has no single name for; a kind without `stat` or
--- `typeStat` always shows `label`. `sample` is the line the preview tooltip shows: { value[, English name],
--- percent = ..., stat = ..., details = ... }, where its own `stat` overrides the kind's, the name is
--- ns.ENGLISH_NAMES' for its stat unless given, and `details` are a consumable line's (ns.FormatDetails). Food
--- lines also use the attack power, spell damage, spell healing and crit kinds, for those Well Fed buffs.
+-- `typeStat` always shows `label`. `element` groups totem kinds into the preview accordion (`TOTEM_ELEMENTS`).
+-- `sample` is optional (scope-only totem kinds have none, as they show inside every totem card): { value[, English
+-- name], percent = ..., stat = ..., details = ..., titleGlobal = ..., title = ..., totem = ... }, where its own
+-- `stat` overrides the kind's, the name is ns.ENGLISH_NAMES' for its stat unless given, `details` are a consumable
+-- or totem line's (ns.FormatDetails / ns.FormatPrefix), and `titleGlobal`/`title`/`totem` describe a totem preview
+-- card. Food lines also use the attack power, spell damage, spell healing and crit kinds, for those Well Fed buffs.
 -- Potions', elixirs' and flasks' lines have kinds of their own, in their own tab, and so do scrolls' and other
--- consumables'.
+-- consumables' and Shaman totems'.
 ns.COLOR_KINDS = {
 	{
 		key = "attackPower",
@@ -719,8 +721,12 @@ ns.COLOR_KINDS = {
 }
 
 -- The preview's compact line for a kind, in the same shape the rules produce, so ns.LocalizeLines can
--- turn it into the chosen language. A kind without a stat (MP5, HP5) keeps its name in every language.
+-- turn it into the chosen language, or nil for a kind without a sample (totemParty, totemRaid). A kind without a
+-- stat (MP5, HP5) keeps its name in every language.
 function ns.GetSampleLine(kind)
+	if not kind.sample then
+		return nil
+	end
 	local value, name = unpack(kind.sample)
 	local stat = kind.sample.stat or kind.stat
 	name = name or ns.ENGLISH_NAMES[stat]
@@ -730,22 +736,15 @@ end
 -- All preview lines for a kind: one for items and consumables, benefit lines + health/scope/range/duration for
 -- totems, or empty for scope-only color kinds shown inside the totem cards
 function ns.GetSampleLines(kind)
-	if not kind.sample then
+	local line = ns.GetSampleLine(kind)
+	if not line then
 		return {}
 	end
 	local totem = kind.sample.totem
 	if not totem then
-		return { ns.GetSampleLine(kind) }
+		return { line }
 	end
-	local lines = {}
-	if totem.procChance then
-		table.insert(
-			lines,
-			ns.StatLine(kind.key, totem.extraAttacks, "EXTRA_ATTACKS", false, { procChance = totem.procChance })
-		)
-	end
-	table.insert(lines, ns.GetSampleLine(kind))
-	return ns.AppendTotemLines(lines, totem.health, totem.scope, totem.yards, totem.minutes, totem.seconds)
+	return ns.BuildTotemLines(kind.key, line, totem, totem.yards)
 end
 
 -- Same green as the game's own equip/use lines, and same yellow/gold (NORMAL_FONT_COLOR) as Blizzard's spell
@@ -771,7 +770,8 @@ for _, group in ipairs(ns.COLOR_GROUPS) do
 	groupTabs[group.key] = group.tab
 end
 for _, kind in ipairs(ns.COLOR_KINDS) do
-	ns.DEFAULTS.colors[kind.key] = groupTabs[kind.group] == "totems" and SPELL_GOLD or EQUIP_GREEN
+	local tab = assert(groupTabs[kind.group], ("unknown color group %s"):format(tostring(kind.group)))
+	ns.DEFAULTS.colors[kind.key] = tab == "totems" and SPELL_GOLD or EQUIP_GREEN
 end
 
 local function IsColor(value)
@@ -850,6 +850,11 @@ function ns.LoadSettings(saved)
 
 	if type(settings.colors) ~= "table" then
 		settings.colors = {}
+	end
+	for key in pairs(settings.colors) do
+		if not ns.DEFAULTS.colors[key] then
+			settings.colors[key] = nil
+		end
 	end
 	for kindKey in pairs(ns.DEFAULTS.colors) do
 		if not IsColor(settings.colors[kindKey]) then

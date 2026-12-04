@@ -48,11 +48,24 @@ function ns.GetOnlyPercent(text)
 	return value and tostring(value)
 end
 
+-- Counts and lists every integer in `text` in order of appearance. Plural escapes ("|4Sec:Sec;") are dropped
+-- first so their "4" isn't read as a number, and thousands separators ("1,200", "2.148") are joined.
+function ns.ExtractNumbers(text)
+	local counts, numbers = {}, {}
+	for number in text:gsub("|4[^;]*;", ""):gsub("(%d)[,%.](%d%d%d)%f[%D]", "%1%2"):gmatch("%d+") do
+		local value = tonumber(number)
+		counts[value] = (counts[value] or 0) + 1
+		table.insert(numbers, value)
+	end
+	return counts, numbers
+end
+
 -- The addon's own English name for each stat it shows, by the key of Blizzard's name for it: Blizzard's enUS name,
 -- lowercased like the compact lines. They are the last resort, when no language has Blizzard's name (as right
--- after an update, before the client restarts and loads Locales.lua). Rules.lua, FoodRules.lua and the settings'
--- samples and row labels take their English from here. Groups of weapon skills and creature types have their
--- own, made of several stats.
+-- after an update, before the client restarts and loads Locales.lua). Rules.lua, ConsumableRules.lua, TotemRules.lua
+-- and the settings' samples and row labels take their English from here. Groups of weapon skills and creature types
+-- have their own, made of several stats. PARTY and RAID are lowercase here for color row labels; standalone totem
+-- metadata lines use ENGLISH_DETAILS' capitalized forms.
 ns.ENGLISH_NAMES = {
 	ITEM_MOD_ATTACK_POWER_SHORT = "attack power",
 	ITEM_MOD_RANGED_ATTACK_POWER_SHORT = "ranged attack power",
@@ -113,6 +126,7 @@ end
 
 -- The words of a consumable or totem line's details in the addon's own English, by the name of Blizzard's (see
 -- FormatDetails and FormatMeta): Blizzard's enUS ones. They are the last resort, when a language lacks Blizzard's.
+-- PARTY and RAID stay capitalized for standalone totem metadata lines (matching KEEP_CASE in Localization.lua).
 local ENGLISH_DETAILS = {
 	INT_SPELL_DURATION_SEC = "%d sec",
 	INT_SPELL_DURATION_MIN = "%d min",
@@ -158,9 +172,22 @@ local DURATIONS = {
 	{ "hours", "INT_SPELL_DURATION_HOURS" },
 }
 
+-- The formatted duration for whichever unit `fields` carries (`seconds`, `minutes`, `hours`), or nil when it
+-- carries none or GetText lacks that unit's format. The second return is true when a unit was present.
+local function FindDuration(fields, GetText)
+	for _, duration in ipairs(DURATIONS) do
+		local unit, formatName = unpack(duration)
+		if fields[unit] then
+			local format = GetText(formatName)
+			return format and FormatDuration(format, fields[unit]), true
+		end
+	end
+	return nil, false
+end
+
 -- Formats a distance from Blizzard's SPELL_RANGE ("%s yd range" -> "30 yd", "Alcance de %s m" -> "30 m"),
 -- stripping any trailing period on the unit ("m." -> "m")
-local function FormatYards(rangeFormat, yards)
+local function FormatRange(rangeFormat, yards)
 	local unit = rangeFormat and rangeFormat:match("%%s%s*(%S+)")
 	return unit and ("%d %s"):format(yards, (unit:gsub("%.$", "")))
 end
@@ -176,15 +203,9 @@ function ns.FormatMeta(meta, GetText)
 		return GetText(meta.scope)
 	end
 	if meta.yards then
-		return FormatYards(GetText("SPELL_RANGE"), meta.yards)
+		return FormatRange(GetText("SPELL_RANGE"), meta.yards)
 	end
-	for _, duration in ipairs(DURATIONS) do
-		local unit, formatName = unpack(duration)
-		if meta[unit] then
-			local format = GetText(formatName)
-			return format and FormatDuration(format, meta[unit])
-		end
-	end
+	return (FindDuration(meta, GetText))
 end
 
 -- How long a restore takes or a consumable lasts, " (24 sec)", or a Well Fed buff, " (well fed, 15 min)", or "" for
@@ -197,12 +218,9 @@ local function FormatLength(details, GetText)
 		end
 		return (" (%s, %s)"):format(name, FormatDuration(minutes, details.wellFedMinutes))
 	end
-	for _, duration in ipairs(DURATIONS) do
-		local unit, formatName = unpack(duration)
-		if details[unit] then
-			local format = GetText(formatName)
-			return format and (" (%s)"):format(FormatDuration(format, details[unit]))
-		end
+	local duration, hasUnit = FindDuration(details, GetText)
+	if hasUnit then
+		return duration and (" (%s)"):format(duration)
 	end
 	return ""
 end
@@ -229,6 +247,12 @@ function ns.FormatDetails(details, GetText)
 	return text
 end
 
+-- Assembles a compact line's text from its value, name and already-formatted details (" (24 s)" or "").
+-- Used by both ns.CompactLine (English details) and ns.LocalizeLines (localized details).
+function ns.BuildLineText(value, percent, name, details, detailsText)
+	return ns.FormatPrefix(details) .. ns.FormatLine(value, percent, name, details and details.minus) .. detailsText
+end
+
 -- A compact line. `text` is the English line; `value`, `percent`, `details` and the stat keys in `stats` let
 -- ns.LocalizeLines rebuild it with Blizzard's names. Without `stats`, `name` reads the same in every language
 -- (MP5, HP5) and only `details` are translated. `details` are a consumable or proc line's (see FormatPrefix and
@@ -236,9 +260,7 @@ end
 function ns.CompactLine(kind, value, name, stats, percent, details)
 	return {
 		kind = kind,
-		text = ns.FormatPrefix(details)
-			.. ns.FormatLine(value, percent, name, details and details.minus)
-			.. ns.FormatDetails(details, EnglishDetail),
+		text = ns.BuildLineText(value, percent, name, details, ns.FormatDetails(details, EnglishDetail)),
 		value = value,
 		percent = percent,
 		name = name,
@@ -247,8 +269,15 @@ function ns.CompactLine(kind, value, name, stats, percent, details)
 	}
 end
 
--- A compact line for one stat (`key`), named with the addon's English for it (ENGLISH_NAMES)
+-- Stats whose name reads the same in every language (no GlobalString to translate)
+local FIXED_NAMES = { HP5 = true, MP5 = true }
+
+-- A compact line for one stat (`key`), named with the addon's English for it (ENGLISH_NAMES), or its own
+-- untranslated name (HP5, MP5)
 function ns.StatLine(kind, value, key, percent, details)
+	if FIXED_NAMES[key] then
+		return ns.CompactLine(kind, value, key, nil, percent, details)
+	end
 	return ns.CompactLine(kind, value, ns.ENGLISH_NAMES[key], { key }, percent, details)
 end
 
@@ -270,4 +299,18 @@ function ns.AppendTotemLines(lines, health, scope, yards, minutes, seconds)
 	table.insert(lines, ns.MetaLine(nil, { yards = yards }))
 	table.insert(lines, ns.MetaLine(nil, { minutes = minutes, seconds = seconds }))
 	return lines
+end
+
+-- Builds all lines of a totem tooltip: optional Windfury proc line, the benefit line, then health, scope, range
+-- and duration. Shared by TotemRules.lua (live tooltips) and Config.lua (settings preview cards).
+function ns.BuildTotemLines(kind, benefitLine, totem, yards)
+	local lines = {}
+	if totem.procChance then
+		table.insert(
+			lines,
+			ns.StatLine(kind, totem.extraAttacks, "EXTRA_ATTACKS", false, { procChance = totem.procChance })
+		)
+	end
+	table.insert(lines, benefitLine)
+	return ns.AppendTotemLines(lines, totem.health, totem.scope, yards, totem.minutes, totem.seconds)
 end

@@ -548,7 +548,7 @@ describe("Settings window", function()
 				wow.env.ColorPickerFrame:Hide()
 			end)
 
-			it("opens Earth and updates Party and Raid scope colors live across totem cards", function()
+			it("opens Earth and updates Party and Raid scope colors live across expanded totem cards", function()
 				fakes.Fire(PreviewAccordionHeader("Tótem de Tierra"), "OnClick", "LeftButton")
 				assert.is_true(PreviewAccordionHeader("Tótem de Tierra").collapsed)
 
@@ -559,6 +559,9 @@ describe("Settings window", function()
 				local cyan = { r = 0.1, g = 0.8, b = 0.9 }
 				assert.are.same(cyan, PreviewColor("totemRaid"))
 				assert.are.same(GOLD, PreviewColor("totemStrength"))
+				-- Collapsed Air cards aren't rebuilt on every picker move, and pick up the color when expanded
+				assert.are.same(GOLD, LineColor(TotemTooltip(11), 5))
+				fakes.Fire(PreviewAccordionHeader("Tótem de Aire"), "OnClick", "LeftButton")
 				assert.are.same(cyan, LineColor(TotemTooltip(11), 5))
 				wow.env.ColorPickerFrame:Hide()
 
@@ -570,6 +573,8 @@ describe("Settings window", function()
 				local pink = { r = 0.9, g = 0.3, b = 0.7 }
 				assert.are.same(pink, PreviewColor("totemParty"))
 				assert.are.same(GOLD, PreviewColor("totemPhysicalDamage"))
+				assert.are.same(GOLD, LineColor(TotemTooltip(6), 4))
+				fakes.Fire(PreviewAccordionHeader("Tótem de Agua"), "OnClick", "LeftButton")
 				assert.are.same(pink, LineColor(TotemTooltip(6), 4))
 				wow.env.ColorPickerFrame:Hide()
 			end)
@@ -772,14 +777,22 @@ describe("Settings window", function()
 			assert.are.same({ 0.2, 0.6, 1 }, { info.r, info.g, info.b })
 		end)
 
-		it("updates the setting, swatch and preview live while the picker moves", function()
-			wow.colorPicker.rgb = { 1, 0, 0 }
-			wow.colorPicker.info.swatchFunc()
-			local red = { r = 1, g = 0, b = 0 }
-			assert.are.same(red, ns.db.colors.frostDamage)
-			assert.are.same(red, Swatch("frostDamage").color)
-			assert.are.same(red, PreviewColor("frostDamage"))
-		end)
+		it(
+			"updates the setting, swatch and preview live while the picker moves, without touching hidden tabs",
+			function()
+				-- Sentinel on hidden tabs' tooltips: a live color move must not clear or rebuild them
+				local foodLines = wow.env.StatsTrimmerFoodPreviewTooltip.lines
+				local totemLines = TotemTooltip(1).lines
+				wow.colorPicker.rgb = { 1, 0, 0 }
+				wow.colorPicker.info.swatchFunc()
+				local red = { r = 1, g = 0, b = 0 }
+				assert.are.same(red, ns.db.colors.frostDamage)
+				assert.are.same(red, Swatch("frostDamage").color)
+				assert.are.same(red, PreviewColor("frostDamage"))
+				assert.are.equal(foodLines, wow.env.StatsTrimmerFoodPreviewTooltip.lines)
+				assert.are.equal(totemLines, TotemTooltip(1).lines)
+			end
+		)
 
 		it(
 			"still restores the color when cancelled after the window was closed, without showing the preview",

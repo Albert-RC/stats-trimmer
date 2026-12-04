@@ -7,10 +7,10 @@
 -- value) solution. Anything else keeps its original text.
 local _, ns = ...
 
-local CompactLine = ns.CompactLine
+local ExtractNumbers = ns.ExtractNumbers
 local StatLine = ns.StatLine
 local RoundOneDecimal = ns.RoundOneDecimal
-local AppendTotemLines = ns.AppendTotemLines
+local BuildTotemLines = ns.BuildTotemLines
 
 -- The stat keys TotemData.lua uses -> line kind, the totems tab's own. Their English names are
 -- ns.ENGLISH_NAMES'; HP5 and MP5 have no name but their own.
@@ -29,15 +29,9 @@ local TOTEM_KINDS = {
 }
 
 -- The integer numbers left in `text` after consuming every fixed number in `fixed`, in order of appearance, or
--- nil if any fixed number is missing. Plural escapes ("|4Sec:Sec;") are dropped and thousands separators
--- ("1,200", "2.148") are joined first, matching ConsumableRules.lua.
+-- nil if any fixed number is missing.
 local function ExtractRemaining(text, fixed)
-	local counts, numbers = {}, {}
-	for number in text:gsub("|4[^;]*;", ""):gsub("(%d)[,%.](%d%d%d)%f[%D]", "%1%2"):gmatch("%d+") do
-		local value = tonumber(number)
-		counts[value] = (counts[value] or 0) + 1
-		table.insert(numbers, value)
-	end
+	local counts, numbers = ExtractNumbers(text)
 	for _, number in ipairs(fixed) do
 		if (counts[number] or 0) == 0 then
 			return nil
@@ -125,18 +119,7 @@ function ns.GetTotemReplacement(text, entry)
 	if entry.perSeconds then
 		value = RoundOneDecimal(value * 5 / entry.perSeconds)
 	end
-	local lines = {}
-	if entry.procChance then
-		table.insert(
-			lines,
-			StatLine(kind, entry.extraAttacks, "EXTRA_ATTACKS", false, { procChance = entry.procChance })
-		)
-	end
 	local details = entry.minus and { minus = true } or nil
-	if entry.stat == "HP5" or entry.stat == "MP5" then
-		table.insert(lines, CompactLine(kind, value, entry.stat, nil, false, details))
-	else
-		table.insert(lines, StatLine(kind, value, entry.stat, false, details))
-	end
-	return AppendTotemLines(lines, entry.health, entry.scope, yards, entry.minutes, entry.seconds)
+	local benefit = StatLine(kind, value, entry.stat, false, details)
+	return BuildTotemLines(kind, benefit, entry, yards)
 end

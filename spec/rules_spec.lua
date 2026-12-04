@@ -198,6 +198,16 @@ describe("school damage", function()
 			assert.are.same({ L(kind, ("+12 %s damage"):format(label)) }, Replace(text, schoolStats, "enUS"))
 		end)
 	end
+
+	it("keeps original text for a non-magic *_DAMAGE_DONE_SHORT stat (PHYSICAL) and blocks guessing", function()
+		local physicalOnly = { ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT = 10 }
+		assert.is_nil(Replace("Equip: Increases physical damage done by 10.", physicalOnly, "enUS"))
+		-- Claims its value so an unrelated stat with the same number can't steal its line
+		local withAp = { ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT = 10, ITEM_MOD_ATTACK_POWER_SHORT = 10 }
+		local itemLines = Lines("Equip: Increases physical damage done by 10.", "Equip: +10 Attack Power.")
+		assert.is_nil(Replace(itemLines[1].leftText, withAp, "enUS", itemLines))
+		assert.is_nil(Replace(itemLines[2].leftText, withAp, "enUS", itemLines))
+	end)
 end)
 
 describe("MP5", function()

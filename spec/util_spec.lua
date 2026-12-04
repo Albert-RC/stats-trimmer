@@ -65,6 +65,15 @@ describe("GetOnlyPercent", function()
 	end)
 end)
 
+describe("ExtractNumbers", function()
+	it("counts and lists integers in order, stripping plural escapes and joining thousands separators", function()
+		local counts, numbers =
+			ns.ExtractNumbers("Restores 1,200 health and 2.148 mana over 5 |4min:min; every 5 |4sec:sec;.")
+		assert.are.same({ 1200, 2148, 5, 5 }, numbers)
+		assert.are.same({ [1200] = 1, [2148] = 1, [5] = 2 }, counts)
+	end)
+end)
+
 describe("RoundOneDecimal", function()
 	it("drops .0 for exact integers and rounds fractions to one decimal place", function()
 		assert.are.equal("0", ns.RoundOneDecimal(0))
@@ -239,6 +248,23 @@ describe("ENGLISH_NAMES", function()
 	end)
 end)
 
+describe("StatLine and BuildLineText", function()
+	it("handles untranslated fixed names (HP5, MP5) without stat keys", function()
+		local hp5 = ns.StatLine("hp5", 5, "HP5")
+		assert.are.same({ kind = "hp5", text = "+5 HP5", value = 5, name = "HP5" }, hp5)
+		local mp5 = ns.StatLine("alchemyMp5", 10, "MP5", false, { minutes = 30 })
+		assert.are.equal("+10 MP5 (30 min)", mp5.text)
+		assert.is_nil(mp5.stats)
+	end)
+
+	it("assembles prefix, sign, percentage, name and formatted details", function()
+		assert.are.equal("+10 spell damage", ns.BuildLineText(10, false, "spell damage", nil, ""))
+		assert.are.equal("-30 physical damage", ns.BuildLineText(30, false, "physical damage", { minus = true }, ""))
+		assert.are.equal("20%: +1 extra attacks", ns.BuildLineText(1, false, "extra attacks", { procChance = 20 }, ""))
+		assert.are.equal("+530 health (24 s)", ns.BuildLineText(530, false, "health", nil, " (24 s)"))
+	end)
+end)
+
 describe("CompactLine", function()
 	it("writes the English line, with consumable and proc/minus details", function()
 		assert.are.equal("+4 attack power", ns.CompactLine("attackPower", 4, "attack power").text)
@@ -304,5 +330,28 @@ describe("MetaLine and AppendTotemLines", function()
 			{ text = "40 yd", meta = { yards = 40 } },
 			{ text = "12 sec", meta = { seconds = 12 } },
 		}, partyLines)
+	end)
+
+	it("builds all totem lines with an optional Windfury proc line", function()
+		local plain = ns.BuildTotemLines(
+			"totemStrength",
+			ns.StatLine("totemStrength", 53, "ITEM_MOD_STRENGTH_SHORT"),
+			{ health = 5, scope = "RAID", minutes = 5 },
+			30
+		)
+		assert.are.equal(5, #plain)
+		assert.are.equal("+53 strength", plain[1].text)
+		assert.are.equal("30 yd", plain[4].text)
+
+		local windfury = ns.BuildTotemLines(
+			"totemWindfury",
+			ns.StatLine("totemWindfury", 246, "ITEM_MOD_MELEE_ATTACK_POWER_SHORT"),
+			{ health = 5, scope = "RAID", minutes = 5, procChance = 20, extraAttacks = 1 },
+			40
+		)
+		assert.are.equal(6, #windfury)
+		assert.are.equal("20%: +1 extra attacks", windfury[1].text)
+		assert.are.equal("+246 melee attack power", windfury[2].text)
+		assert.are.equal("40 yd", windfury[5].text)
 	end)
 end)
