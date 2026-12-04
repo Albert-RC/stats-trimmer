@@ -25,9 +25,21 @@ cat > "$work/bin/gh" << 'EOF'
 release=$(cat "$STATE/release")
 case "$2" in
 view)
-	[ "$release" = none ] && exit 1
-	# --json isDraft or --json assets
-	if [ "$5" = isDraft ]; then
+	field=
+	previous=
+	for argument in "$@"; do
+		[ "$previous" = --json ] && field=$argument
+		previous=$argument
+	done
+	if [ -s "$STATE/fail_view" ] && [ "$(cat "$STATE/fail_view")" = "$field" ]; then
+		echo "HTTP 500: GitHub API error" >&2
+		exit 1
+	fi
+	if [ "$release" = none ]; then
+		echo "release not found" >&2
+		exit 1
+	fi
+	if [ "$field" = isDraft ]; then
 		[ "$release" = draft ] && echo draft || echo published
 	else
 		cat "$STATE/assets"
@@ -62,15 +74,17 @@ esac
 EOF
 chmod +x "$work/bin/git" "$work/bin/gh"
 
-# Runs the script from a given state: tag commit ("" for none), release state, assets ("" for none). Checks its
-# exit code, the gh calls that changed something and the final tag, release and assets.
+# Runs the script from a given state: tag commit ("" for none), release state, assets ("" for none), and an optional
+# --json field that makes `gh release view` fail with an API error. Checks its exit code, the gh calls that changed
+# something and the final tag, release and assets.
 check() {
-	local name=$1 tag=$2 release=$3 assets=$4 expected_exit=$5 expected_calls=$6 expected_final=$7
+	local name=$1 tag=$2 release=$3 assets=$4 expected_exit=$5 expected_calls=$6 expected_final=$7 fail_view=${8:-}
 	export STATE="$work/$RANDOM$RANDOM"
 	mkdir -p "$STATE"
 	printf '%s' "$tag" > "$STATE/tag"
 	echo "$release" > "$STATE/release"
 	printf '%s' "$assets" > "$STATE/assets"
+	printf '%s' "$fail_view" > "$STATE/fail_view"
 	: > "$STATE/calls"
 	(cd "$root" && PATH="$work/bin:$PATH" VERSION=1.2.3 GITHUB_SHA=this GITHUB_STEP_SUMMARY="$STATE/summary" \
 		bash scripts/publish-release.sh > /dev/null 2>&1)
@@ -108,6 +122,12 @@ check "publishes the draft of this commit's tag" \
 	this draft "$zip" 0 "publish" "$published"
 check "fails, changing nothing, when an earlier commit's release is incomplete" \
 	earlier published "" 1 "" "tag=earlier release=published assets="
+check "fails, changing nothing, when a release is published without its tag" \
+	"" published "" 1 "" "tag= release=published assets="
+check "fails, changing nothing, when gh release view hits an API error instead of missing release" \
+	"" none "" 1 "" "tag= release=none assets=" isDraft
+check "fails, changing nothing, when listing release assets hits an API error" \
+	this published "$zip" 1 "" "$published" assets
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures release check(s) failed"

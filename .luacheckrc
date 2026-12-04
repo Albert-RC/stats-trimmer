@@ -1,5 +1,6 @@
 std = "lua51"
 max_line_length = false
+exclude_files = { ".claude/**" }
 
 -- Globals the addon defines or modifies
 globals = {

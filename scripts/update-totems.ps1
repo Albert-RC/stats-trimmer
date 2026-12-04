@@ -17,7 +17,7 @@
 #    written when no totem could be converted, or when it lacks spells the file had, unless -AcceptRemovals says
 #    that is expected.
 param(
-	[string]$Build = "1.60.1.70938",
+	[string]$Build,
 	[string]$From,
 	[string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) "StatsTrimmer/TotemData.lua"),
 	[switch]$AcceptRemovals
@@ -26,6 +26,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "GeneratorCommon.ps1")
+if (-not $Build) {
+	$Build = $DefaultBuild
+}
 
 # The tables the script reads, with the columns it reads from each
 $tableColumns = [ordered]@{

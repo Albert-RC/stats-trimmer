@@ -2,6 +2,9 @@
 # dot-sources it: reading Forever's tables from wago.tools or from CSV files, spell effects and durations, Lua values,
 # the check that a result keeps what the file it replaces had, and writing a generated file.
 
+# Default Forever client build downloaded from wago.tools when -Build isn't given
+$DefaultBuild = "1.60.1.70938"
+
 # What a converter throws for a spell it doesn't understand: that spell keeps its original text, and the generator
 # lists why
 class SkipSpell : System.Exception {

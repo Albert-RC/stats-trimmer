@@ -30,7 +30,7 @@ try {
 	$zipName = "$addon-$tag.zip"
 
 	# The section runs from its "## v<version>" heading to the next "## " heading
-	$changelog = @(Get-Content CHANGELOG.md)
+	$changelog = @(Get-Content CHANGELOG.md -Encoding utf8)
 	$heading = "^## $([regex]::Escape($tag))(\s|$)"
 	$start = -1
 	for ($i = 0; $i -lt $changelog.Count; $i++) {
@@ -69,7 +69,7 @@ $section
 
 	$out = Join-Path $root ".release"
 	New-Item -ItemType Directory -Force $out | Out-Null
-	[IO.File]::WriteAllText((Join-Path $out "notes.md"), "$notes`n")
+	[IO.File]::WriteAllText((Join-Path $out "notes.md"), "$notes`n", [System.Text.UTF8Encoding]::new($false))
 
 	# git archive only takes committed files, with the LF line endings of .gitattributes
 	$zipPath = Join-Path $out $zipName
