@@ -19,17 +19,18 @@ local function GetProcessingItem(tooltip)
 	return link, data.lines
 end
 
--- Spell ID of the spell or active totem whose tooltip data is being processed
+-- Spell ID of the spell or active totem whose tooltip data is being processed. Talent tooltips (GetTraitEntry)
+-- are skipped: they keep Blizzard's text so the addon never needs to rebuild Blizzard's talent UI.
 local function GetProcessingSpellID(tooltip)
 	local info = tooltip:GetProcessingTooltipInfo()
 	local data = info and info.tooltipData
-	if not data then
+	if not data or info.getterName == "GetTraitEntry" then
 		return nil
 	end
 	if data.type == Enum.TooltipDataType.Spell then
 		return data.id
 	end
-	if data.type == Enum.TooltipDataType.Totem and GetTotemInfo then
+	if data.type == Enum.TooltipDataType.Totem then
 		local slot = info.getterArgs and info.getterArgs[1]
 		if type(slot) == "number" then
 			return (select(7, GetTotemInfo(slot)))
@@ -114,11 +115,11 @@ local function IsBlizzardTooltip(tooltip)
 	return name ~= nil and issecurevariable(name)
 end
 
--- True when a line with this prefix, of a settings tab's kind (`tabKey`), may be replaced: its text can be read
--- and the player sees the tooltip. Remembers the tooltips that show such lines, and what in, which the
+-- True when a line (with `prefix`, if given) of a settings tab's kind (`tabKey`) may be replaced: its text can be
+-- read and the player sees the tooltip. Remembers the tooltips that show such lines, and what in, which the
 -- original-text key rebuilds; while it is held, or while the tab's checkbox is cleared, nothing is replaced.
 local function CanReplace(tooltip, text, prefix, tabKey)
-	if not IsReadable(text) or text:sub(1, #prefix) ~= prefix or IsScanningTooltip(tooltip) then
+	if not IsReadable(text) or (prefix and text:sub(1, #prefix) ~= prefix) or IsScanningTooltip(tooltip) then
 		return false
 	end
 	replaceableInfos[tooltip] = tooltip:GetPrimaryTooltipInfo()
@@ -136,9 +137,10 @@ local function AddCompactLines(tooltip, lineData, lines)
 	for _, line in ipairs(ns.InLanguage(lines)) do
 		local color = colors[line.kind]
 		if color then
-			tooltip:AddLine(line.text, color.r, color.g, color.b)
+			tooltip:AddLine(line.text, color.r, color.g, color.b, lineData.wrapText)
 		else
-			tooltip:AddLine(line.text, fallback:GetRGB())
+			local r, g, b = fallback:GetRGB()
+			tooltip:AddLine(line.text, r, g, b, lineData.wrapText)
 		end
 	end
 end
@@ -214,7 +216,7 @@ local function ReplaceUseLine(tooltip, lineData)
 	return true
 end
 
--- A Shaman totem's spell description, in spell, action bar, talent and active-totem tooltips
+-- A Shaman totem's spell description, in spell, action bar, totem bar, trainer, link and active-totem tooltips
 local function ReplaceSpellLine(tooltip, lineData)
 	local spellID = GetProcessingSpellID(tooltip)
 	if type(spellID) ~= "number" or issecretvalue(spellID) then
@@ -223,7 +225,7 @@ local function ReplaceSpellLine(tooltip, lineData)
 	local entry = ns.TOTEMS[spellID]
 	local text = lineData.leftText
 	-- TotemRules.lua is new in the .toc: right after the update, /reload runs without it until the client restarts
-	if not entry or not ns.GetTotemReplacement or not CanReplace(tooltip, text, "", "totems") then
+	if not entry or not ns.GetTotemReplacement or not CanReplace(tooltip, text, nil, "totems") then
 		return false
 	end
 	local lines = ns.GetTotemReplacement(text, entry)
@@ -260,8 +262,8 @@ local function CanEnterAgain(owner)
 end
 
 -- True for a tooltip of an item, or one still showing the content the pre-calls saw replaceable lines in (a
--- recipe's spell tooltip)
-local function ShowsItemLines(tooltip)
+-- recipe's or totem's spell tooltip)
+local function ShowsReplaceableLines(tooltip)
 	if tooltip:IsTooltipType(Enum.TooltipDataType.Item) then
 		return true
 	end
@@ -270,57 +272,48 @@ local function ShowsItemLines(tooltip)
 end
 
 -- Rebuilds a shown item, recipe or totem tooltip so it switches between original and compact text at once:
--- - by its trait button for talent tooltips: RefreshData would wipe title, rank and "Next rank:".
--- - from its data, when nothing was added after it. That re-runs the line pre-calls on the original data
---   (they never change it); comparison tooltips follow their main tooltip. GameTooltip showing a spell or
---   active totem schedules RefreshDataNextUpdate so Blizzard's secure OnUpdate rebuilds protected action bar
---   and totem bar tooltips without taint.
+-- - GameTooltip whose owner has UpdateTooltip (action bar, totem bar, bag and character buttons) is left alone:
+--   Blizzard's secure GameTooltip_OnUpdate calls UpdateTooltip every 0.2 s. Active totem tooltips (TotemFrame)
+--   are left alone too: TotemButtonMixin:OnUpdate calls SetTotem every frame. Leaving both alone avoids tainting
+--   GameTooltip's update state.
+-- - from its data (RefreshData), when nothing was added after it (SpellBook, Trainer, recipes, ItemRefTooltip,
+--   other items). That re-runs the line pre-calls on the original data (they never change it); comparison
+--   tooltips follow their main tooltip.
 -- - by its owner, as when the mouse enters it again, when another addon added lines after the data
 --   (AtlasLoot's drop rate, DungeonJournal's source): only that addon can add them again.
 -- Otherwise it is left as it is, and switches the next time it is built. `entered` holds the owners already
 -- run: an addon's main and comparison tooltips can share one, which rebuilds both.
-local function RefreshItemTooltip(tooltip, entered)
-	if not (tooltip:IsShown() and ShowsItemLines(tooltip)) then
+local function RefreshTooltip(tooltip, entered)
+	if not (tooltip:IsShown() and ShowsReplaceableLines(tooltip)) then
 		return
 	end
-	local primary = tooltip:GetPrimaryTooltipInfo()
-	if primary and primary.getterName == "GetTraitEntry" then
-		local owner = tooltip:GetOwner()
-		if owner and owner.SetTooltipInternal and not (InCombatLockdown and InCombatLockdown()) then
-			owner:SetTooltipInternal()
-		end
+	local owner = tooltip:GetOwner()
+	if
+		tooltip == GameTooltip
+		and ((owner and owner.UpdateTooltip) or tooltip:IsTooltipType(Enum.TooltipDataType.Totem))
+	then
 		return
 	end
 	if tooltip:NumLines() == processedLineCounts[tooltip] then
-		if
-			tooltip == GameTooltip
-			and (tooltip:IsTooltipType(Enum.TooltipDataType.Spell) or tooltip:IsTooltipType(Enum.TooltipDataType.Totem))
-		then
-			tooltip:RefreshDataNextUpdate()
-		else
-			tooltip:RefreshData()
-		end
-	else
-		local owner = tooltip:GetOwner()
-		if not entered[owner] and CanEnterAgain(owner) then
-			entered[owner] = true
-			ExecuteFrameScript(owner, "OnEnter")
-		end
+		tooltip:RefreshData()
+	elseif not entered[owner] and CanEnterAgain(owner) then
+		entered[owner] = true
+		ExecuteFrameScript(owner, "OnEnter")
 	end
 end
 
--- Rebuilds the shown item and recipe tooltips, e.g. after a setting changed what their lines look like
-function ns.RefreshItemTooltips()
+-- Rebuilds the shown item, recipe and totem tooltips, e.g. after a setting changed what their lines look like
+function ns.RefreshTooltips()
 	local entered = {}
-	RefreshItemTooltip(GameTooltip, entered)
-	RefreshItemTooltip(ItemRefTooltip, entered)
+	RefreshTooltip(GameTooltip, entered)
+	RefreshTooltip(ItemRefTooltip, entered)
 	-- Listed first: an owner run here can show a tooltip new to addonTooltips, which pairs can't take
 	local tooltips = {}
 	for tooltip in pairs(addonTooltips) do
 		table.insert(tooltips, tooltip)
 	end
 	for _, tooltip in ipairs(tooltips) do
-		RefreshItemTooltip(tooltip, entered)
+		RefreshTooltip(tooltip, entered)
 	end
 end
 
@@ -331,6 +324,6 @@ local modifierWatcher = CreateFrame("Frame")
 modifierWatcher:RegisterEvent("MODIFIER_STATE_CHANGED")
 modifierWatcher:SetScript("OnEvent", function(_, _, key)
 	if ns.db and ns.IsOriginalTextEventKey(ns.db.originalTextKey, key) then
-		ns.RefreshItemTooltips()
+		ns.RefreshTooltips()
 	end
 end)
