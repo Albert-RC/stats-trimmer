@@ -1,5 +1,7 @@
 -- TotemRules.lua over the generated TotemData.lua: all 12 Shaman buff totem families, dynamic talent and set
 -- modifiers, HP5/MP5 rounding, non-guessing safety and localization across languages.
+-- In "totem families", descriptions are Blizzard's templates with numbers filled in; the later describe blocks use
+-- shortened or synthetic descriptions because TotemRules reads only the numbers.
 local helpers = require("spec.helpers")
 local fakes = require("spec.fakes")
 
@@ -187,10 +189,13 @@ describe("totem families", function()
 		assert.are.same(Windfury(246), Replace(r3De, 10614))
 	end)
 
-	it("strips plural escapes and joins thousands separators", function()
-		local text = "Summons a Healing Stream Totem with 5 health at the feet of the caster for 5 |4min:min; that "
+	it("strips plural escapes and joins comma and dot thousands separators", function()
+		local comma = "Summons a Healing Stream Totem with 5 health at the feet of the caster for 5 |4min:min; that "
 			.. "heals group members within 30 yards for 1,200 every 2 |4sec:sec;."
-		assert.are.same(Totem("totemHp5", "+3000 HP5", "Party"), Replace(text, 10463))
+		local dot = "Invoca un Tótem Corriente de sanación con 5 p. de salud durante 5 |4min:min; que sana 1.200 p. "
+			.. "cada 2 |4s:s; en un radio de 30 m."
+		assert.are.same(Totem("totemHp5", "+3000 HP5", "Party"), Replace(comma, 10463))
+		assert.are.same(Totem("totemHp5", "+3000 HP5", "Party"), Replace(dot, 10463))
 	end)
 end)
 
@@ -239,11 +244,16 @@ describe("dynamic modifiers", function()
 		local str50 = "Summons a Strength of Earth Totem with 5 health within 50 yards by 53. Lasts 5 min."
 		local res40 = "Summons a Fire Resistance Totem with 5 health for 5 min within 40 yards by 60."
 		local res50 = "Summons a Fire Resistance Totem with 5 health for 5 min within 50 yards by 60."
+		local resR1_40 = "Summons a Fire Resistance Totem with 5 health for 5 min within 40 yards by 30."
+		local resR1_50 = "Summons a Fire Resistance Totem with 5 health for 5 min within 50 yards by 30."
 		local ft50 = "Summons a Flametongue Totem with 5 health within 50 yards. 17 to 55 Fire damage. Lasts 5 min."
 		assert.are.same(Totem("totemStrength", "+53 strength", "Raid", 40), Replace(str40, 25361))
 		assert.are.same(Totem("totemStrength", "+53 strength", "Raid", 50), Replace(str50, 25361))
 		assert.are.same(Totem("totemFireResistance", "+60 fire resistance", "Raid", 40), Replace(res40, 10538))
 		assert.are.same(Totem("totemFireResistance", "+60 fire resistance", "Raid", 50), Replace(res50, 10538))
+		-- Fixed value (30) equals base radius (30), with radius raised by talents/set
+		assert.are.same(Totem("totemFireResistance", "+30 fire resistance", "Raid", 40), Replace(resR1_40, 8184))
+		assert.are.same(Totem("totemFireResistance", "+30 fire resistance", "Raid", 50), Replace(resR1_50, 8184))
 		assert.are.same(Totem("totemFireDamage", "+17-55 fire damage", "Raid", 50), Replace(ft50, 16387))
 	end)
 end)
@@ -273,52 +283,156 @@ describe("HP5 and MP5 rounding", function()
 	end)
 end)
 
+-- Explicit synthetic entries keep boundary and ambiguity checks decoupled from future TotemData.lua balance changes
 describe("non-guessing safety", function()
-	it("resolves Stoneskin R6 when both radius and value are 30", function()
+	local BOUNDED = {
+		stat = "ITEM_MOD_PHYSICAL_DAMAGE_DONE_SHORT",
+		scope = "PARTY",
+		numbers = { 5, 5 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		minValue = 30,
+		maxValue = 36,
+		minus = true,
+	}
+	local UNBOUNDED_HP5 = {
+		stat = "HP5",
+		scope = "PARTY",
+		numbers = { 5, 5, 2 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		minValue = 11,
+		perSeconds = 2,
+	}
+	local MANA_TIDE = {
+		stat = "MP5",
+		scope = "PARTY",
+		numbers = { 5, 12, 3 },
+		health = 5,
+		radius = 30,
+		seconds = 12,
+		minValue = 88,
+		maxValue = 110,
+		perSeconds = 3,
+	}
+	local RANGE = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		scope = "RAID",
+		numbers = { 5, 5 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		minValue = 12,
+		maxValue = 48,
+		range = true,
+	}
+	local STRENGTH = {
+		stat = "ITEM_MOD_STRENGTH_SHORT",
+		scope = "RAID",
+		numbers = { 5, 5 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		minValue = 53,
+		maxValue = 61,
+	}
+	local FIXED = {
+		stat = "RESISTANCE2_NAME",
+		scope = "RAID",
+		numbers = { 5, 5, 60 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		value = 60,
+	}
+	local WINDFURY = {
+		stat = "ITEM_MOD_MELEE_ATTACK_POWER_SHORT",
+		scope = "RAID",
+		numbers = { 5, 5, 20, 1 },
+		health = 5,
+		radius = 30,
+		minutes = 5,
+		minValue = 246,
+		maxValue = 320,
+		procChance = 20,
+		extraAttacks = 1,
+	}
+
+	it("resolves a bounded totem when both radius and value are 30", function()
 		local text = "Summons a Stoneskin Totem with 5 health within 30 yards, reducing damage by 30. Lasts 5 min."
-		assert.are.same(Totem("totemPhysicalDamage", "-30 physical damage", "Party"), Replace(text, 10408))
+		assert.are.same(Totem("totemPhysicalDamage", "-30 physical damage", "Party"), Replace(text, nil, BOUNDED))
 	end)
 
-	it("resolves Stoneskin R6 with 40 yd and 30 damage because 40 exceeds maxValue (36)", function()
+	it("resolves a bounded totem with 40 yd and 30 damage because 40 exceeds maxValue (36)", function()
 		local text = "Summons a Stoneskin Totem with 5 health within 40 yards, reducing damage by 30. Lasts 5 min."
-		assert.are.same(Totem("totemPhysicalDamage", "-30 physical damage", "Party", 40), Replace(text, 10408))
+		assert.are.same(Totem("totemPhysicalDamage", "-30 physical damage", "Party", 40), Replace(text, nil, BOUNDED))
 	end)
 
-	it("keeps Healing Stream R5 original text when radius and tick value could be swapped ({30, 40})", function()
-		-- Healing Stream has no maxValue, so both (30 yd, 40 heal) and (40 yd, 30 heal) are valid
+	it("keeps an unbounded totem's original text when radius and tick value could be swapped ({30, 40})", function()
+		-- No maxValue, so both (30 yd, 40 heal) and (40 yd, 30 heal) are valid
 		local text = "Summons a Healing Stream Totem with 5 health for 5 min within 30 yards for 40 every 2 seconds."
-		assert.is_nil(Replace(text, 10463))
+		assert.is_nil(Replace(text, nil, UNBOUNDED_HP5))
 	end)
 
-	it("resolves Healing Stream R5 when radius and tick value are both 40 ({40, 40})", function()
+	it("resolves an unbounded totem when radius and tick value are both 40 ({40, 40})", function()
 		local text = "Summons a Healing Stream Totem with 5 health for 5 min within 40 yards for 40 every 2 seconds."
-		assert.are.same(Totem("totemHp5", "+100 HP5", "Party", 40), Replace(text, 10463))
+		assert.are.same(Totem("totemHp5", "+100 HP5", "Party", 40), Replace(text, nil, UNBOUNDED_HP5))
 	end)
 
-	it("keeps Flametongue original text when radius and damage bounds are ambiguous or count is wrong", function()
-		-- R3 has minValue=12, maxValue=48: {30, 40, 20} has two valid assignments: (30 yd, 20-40) and (40 yd, 20-30)
+	it("keeps a range totem's original text when radius and damage bounds are ambiguous or count is wrong", function()
+		-- minValue=12, maxValue=48: {30, 40, 20} has two valid assignments: (30 yd, 20-40) and (40 yd, 20-30)
 		local ambiguous = "Summons a Flametongue Totem with 5 health within 30 yards, 20 to 40 damage. Lasts 5 min."
-		assert.is_nil(Replace(ambiguous, 10526))
+		assert.is_nil(Replace(ambiguous, nil, RANGE))
 		-- Two remaining numbers instead of three
 		local tooFew = "Summons a Flametongue Totem with 5 health within 30 yards, 20 damage. Lasts 5 min."
-		assert.is_nil(Replace(tooFew, 10526))
+		assert.is_nil(Replace(tooFew, nil, RANGE))
 		-- Four remaining numbers instead of three
 		local tooMany =
 			"Summons a Flametongue Totem with 5 health within 30 yards, 12 to 43 plus 10 damage. Lasts 5 min."
-		assert.is_nil(Replace(tooMany, 10526))
+		assert.is_nil(Replace(tooMany, nil, RANGE))
 	end)
 
-	it("resolves Flametongue when radius equals one endpoint and no other valid radius exists", function()
-		-- R3 has minValue=12, maxValue=48: {30, 30, 48} only yields (30 yd, 30-48)
+	it("resolves a range totem when radius equals one endpoint and no other valid radius exists", function()
+		-- minValue=12, maxValue=48: {30, 30, 48} only yields (30 yd, 30-48)
 		local text = "Summons a Flametongue Totem with 5 health within 30 yards, 30 to 48 damage. Lasts 5 min."
-		assert.are.same(Totem("totemFireDamage", "+30-48 fire damage", "Raid"), Replace(text, 10526))
+		assert.are.same(Totem("totemFireDamage", "+30-48 fire damage", "Raid"), Replace(text, nil, RANGE))
 	end)
 
 	it("keeps the text when a fixed number is missing", function()
 		local wrongDuration = "Summons a Strength of Earth Totem with 5 health within 30 yards by 53. Lasts 2 min."
 		local missingHealth = "Summons a Strength of Earth Totem within 30 yards by 53. Lasts 5 min."
-		assert.is_nil(Replace(wrongDuration, 25361))
-		assert.is_nil(Replace(missingHealth, 25361))
+		assert.is_nil(Replace(wrongDuration, nil, STRENGTH))
+		assert.is_nil(Replace(missingHealth, nil, STRENGTH))
+	end)
+
+	it("keeps Windfury's text when the fixed 20% proc chance or 1 extra attack is missing or changed", function()
+		local missingChance =
+			"Summons a Windfury Totem with 5 health within 30 yards. Grants 1 extra attack with 246 AP. Lasts 5 min."
+		local changedChance = "Summons a Windfury Totem with 5 health within 30 yards. 25% chance for 1 extra attack "
+			.. "with 246 AP. Lasts 5 min."
+		local missingAttacks = "Summons a Windfury Totem with 5 health within 30 yards. 20% chance for extra attack "
+			.. "with 246 AP. Lasts 5 min."
+		local changedAttacks = "Summons a Windfury Totem with 5 health within 30 yards. 20% chance for 2 extra attacks "
+			.. "with 246 AP. Lasts 5 min."
+		assert.is_nil(Replace(missingChance, nil, WINDFURY))
+		assert.is_nil(Replace(changedChance, nil, WINDFURY))
+		assert.is_nil(Replace(missingAttacks, nil, WINDFURY))
+		assert.is_nil(Replace(changedAttacks, nil, WINDFURY))
+	end)
+
+	it("keeps a periodic totem's text when the tick period is missing or changed", function()
+		local missingPeriod2 = "Summons a Healing Stream Totem with 5 health for 5 min within 30 yards for 11 health."
+		local changedPeriod2 =
+			"Summons a Healing Stream Totem with 5 health for 5 min within 30 yards for 11 every 4 seconds."
+		local missingPeriod3 = "Summons a Mana Tide Totem with 5 health for 12 sec within 30 yards for 88 mana."
+		local changedPeriod3 =
+			"Summons a Mana Tide Totem with 5 health for 12 sec within 30 yards for 88 every 4 seconds."
+		assert.is_nil(Replace(missingPeriod2, nil, UNBOUNDED_HP5))
+		assert.is_nil(Replace(changedPeriod2, nil, UNBOUNDED_HP5))
+		assert.is_nil(Replace(missingPeriod3, nil, MANA_TIDE))
+		assert.is_nil(Replace(changedPeriod3, nil, MANA_TIDE))
 	end)
 
 	it("keeps the text when the stat value is out of bounds or number count is wrong", function()
@@ -326,10 +440,10 @@ describe("non-guessing safety", function()
 		local tooHigh = "Summons a Strength of Earth Totem with 5 health within 30 yards by 62. Lasts 5 min."
 		local extraNumber = "Summons a Strength of Earth Totem with 5 health within 30 yards by 53 and 10. Lasts 5 min."
 		local missingValue = "Summons a Strength of Earth Totem with 5 health within 30 yards. Lasts 5 min."
-		assert.is_nil(Replace(tooLow, 25361))
-		assert.is_nil(Replace(tooHigh, 25361))
-		assert.is_nil(Replace(extraNumber, 25361))
-		assert.is_nil(Replace(missingValue, 25361))
+		assert.is_nil(Replace(tooLow, nil, STRENGTH))
+		assert.is_nil(Replace(tooHigh, nil, STRENGTH))
+		assert.is_nil(Replace(extraNumber, nil, STRENGTH))
+		assert.is_nil(Replace(missingValue, nil, STRENGTH))
 	end)
 
 	it("keeps the text when the radius isn't base, base+10 or base+20", function()
@@ -338,11 +452,11 @@ describe("non-guessing safety", function()
 		local fixedRadius25 = "Summons a Fire Resistance Totem with 5 health for 5 min within 25 yards by 60."
 		local fixedRadius60 = "Summons a Fire Resistance Totem with 5 health for 5 min within 60 yards by 60."
 		local fixedExtra = "Summons a Fire Resistance Totem with 5 health for 5 min within 30 yards by 60 and 10."
-		assert.is_nil(Replace(radius25, 25361))
-		assert.is_nil(Replace(radius60, 25361))
-		assert.is_nil(Replace(fixedRadius25, 10538))
-		assert.is_nil(Replace(fixedRadius60, 10538))
-		assert.is_nil(Replace(fixedExtra, 10538))
+		assert.is_nil(Replace(radius25, nil, STRENGTH))
+		assert.is_nil(Replace(radius60, nil, STRENGTH))
+		assert.is_nil(Replace(fixedRadius25, nil, FIXED))
+		assert.is_nil(Replace(fixedRadius60, nil, FIXED))
+		assert.is_nil(Replace(fixedExtra, nil, FIXED))
 	end)
 
 	it("keeps the text when an entry has a stat no rule knows", function()
@@ -490,7 +604,7 @@ describe("totem lines in each language", function()
 	local WF_TEXT = "5 health, 30 yards, 20% chance, 1 extra attack, 246 melee attack power, 5 min."
 	local FT_TEXT = "5 health, 30 yards, 17 to 55 Fire damage, 5 min."
 
-	it("translates totem lines into esES, enUS, deDE and frFR", function()
+	it("translates totem lines into esES (client and explicit)", function()
 		local loaded = LoadLocalization("esES")
 		assert.are.same(
 			{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
@@ -524,7 +638,10 @@ describe("totem lines in each language", function()
 			{ "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
 			Localized(loaded, 16387, FT_TEXT, "esES")
 		)
+	end)
 
+	it("translates totem lines into enUS", function()
+		local loaded = LoadLocalization("esES")
 		assert.are.same(
 			{ "+53 strength", "5 health", "Raid", "30 yd", "5 min" },
 			Localized(loaded, 25361, STR_TEXT, "enUS")
@@ -537,8 +654,10 @@ describe("totem lines in each language", function()
 			"30 yd",
 			"5 min",
 		}, Localized(loaded, 10614, WF_TEXT, "enUS"))
+	end)
 
-		-- deDE keeps Blizzard's capitals
+	it("translates totem lines into deDE, keeping Blizzard's capitals", function()
+		local loaded = LoadLocalization("esES")
 		assert.are.same(
 			{ "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 Min." },
 			Localized(loaded, 25361, STR_TEXT, "deDE")
@@ -555,7 +674,10 @@ describe("totem lines in each language", function()
 			"30 m",
 			"5 Min.",
 		}, Localized(loaded, 10614, WF_TEXT, "deDE"))
+	end)
 
+	it("translates totem lines into frFR, stripping SPELL_RANGE's trailing dot", function()
+		local loaded = LoadLocalization("esES")
 		-- frFR SPELL_RANGE is "portée de %s m." -> trailing dot stripped; HP_TEMPLATE is "%d points de vie"
 		assert.are.same(
 			{ "+53 force", "5 points de vie", "Raid", "30 m", "5 min" },
@@ -592,46 +714,49 @@ describe("totem lines in each language", function()
 		}, Localized(loaded, 10614, WF_TEXT, "CLIENT"))
 	end)
 
-	it(
-		"falls back to English per line when HP_TEMPLATE, SPELL_RANGE, RAID, INT_SPELL_DURATION_MIN/SEC or EXTRA_ATTACKS is missing",
-		function()
-			local loadedNoHealth = LoadLocalization("esES")
-			loadedNoHealth.LOCALE_STRINGS.esES.HP_TEMPLATE = nil
+	describe("per-line English fallback when a locale string is missing", function()
+		local function LocalizedWithout(language, key, spellID, text)
+			local loaded = LoadLocalization("esES")
+			loaded.LOCALE_STRINGS[language][key] = nil
+			return Localized(loaded, spellID, text, language)
+		end
+
+		it("falls back for HP_TEMPLATE", function()
 			assert.are.same(
 				{ "+53 fuerza", "5 health", "Banda", "30 m", "5 min" },
-				Localized(loadedNoHealth, 25361, STR_TEXT, "esES")
+				LocalizedWithout("esES", "HP_TEMPLATE", 25361, STR_TEXT)
 			)
+		end)
 
-			local loadedNoRange = LoadLocalization("esES")
-			loadedNoRange.LOCALE_STRINGS.esES.SPELL_RANGE = nil
+		it("falls back for SPELL_RANGE", function()
 			assert.are.same(
 				{ "+53 fuerza", "5 p. de salud", "Banda", "30 yd", "5 min" },
-				Localized(loadedNoRange, 25361, STR_TEXT, "esES")
+				LocalizedWithout("esES", "SPELL_RANGE", 25361, STR_TEXT)
 			)
+		end)
 
-			local loadedNoRaid = LoadLocalization("esES")
-			loadedNoRaid.LOCALE_STRINGS.esES.RAID = nil
+		it("falls back for RAID", function()
 			assert.are.same(
 				{ "+53 fuerza", "5 p. de salud", "Raid", "30 m", "5 min" },
-				Localized(loadedNoRaid, 25361, STR_TEXT, "esES")
+				LocalizedWithout("esES", "RAID", 25361, STR_TEXT)
 			)
+		end)
 
-			local loadedNoMin = LoadLocalization("esES")
-			loadedNoMin.LOCALE_STRINGS.deDE.INT_SPELL_DURATION_MIN = nil
+		it("falls back for INT_SPELL_DURATION_MIN", function()
 			assert.are.same(
 				{ "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 min" },
-				Localized(loadedNoMin, 25361, STR_TEXT, "deDE")
+				LocalizedWithout("deDE", "INT_SPELL_DURATION_MIN", 25361, STR_TEXT)
 			)
+		end)
 
-			local loadedNoSec = LoadLocalization("esES")
-			loadedNoSec.LOCALE_STRINGS.esES.INT_SPELL_DURATION_SEC = nil
+		it("falls back for INT_SPELL_DURATION_SEC", function()
 			assert.are.same(
 				{ "+483.3 MP5", "5 p. de salud", "Grupo", "30 m", "12 sec" },
-				Localized(loadedNoSec, 1325256, TIDE_TEXT, "esES")
+				LocalizedWithout("esES", "INT_SPELL_DURATION_SEC", 1325256, TIDE_TEXT)
 			)
+		end)
 
-			local loadedNoExtra = LoadLocalization("esES")
-			loadedNoExtra.LOCALE_STRINGS.esES.EXTRA_ATTACKS = nil
+		it("falls back for EXTRA_ATTACKS", function()
 			assert.are.same({
 				"20%: +1 extra attacks",
 				"+246 poder de ataque cuerpo a cuerpo",
@@ -639,7 +764,7 @@ describe("totem lines in each language", function()
 				"Banda",
 				"30 m",
 				"5 min",
-			}, Localized(loadedNoExtra, 10614, WF_TEXT, "esES"))
-		end
-	)
+			}, LocalizedWithout("esES", "EXTRA_ATTACKS", 10614, WF_TEXT))
+		end)
+	end)
 end)

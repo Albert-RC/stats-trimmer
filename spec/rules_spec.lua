@@ -182,6 +182,22 @@ describe("school damage", function()
 		local text = "Equip: Increases damage done by Frost spells and effects by up to 32."
 		assert.are.same({ L("frostDamage", "+32 frost damage") }, Replace(text, stats, "enUS"))
 	end)
+
+	local schools = {
+		{ "ARCANE", "Arcane", "arcaneDamage", "arcane" },
+		{ "FIRE", "Fire", "fireDamage", "fire" },
+		{ "HOLY", "Holy", "holyDamage", "holy" },
+		{ "NATURE", "Nature", "natureDamage", "nature" },
+		{ "SHADOW", "Shadow", "shadowDamage", "shadow" },
+	}
+	for _, school in ipairs(schools) do
+		local key, inGame, kind, label = school[1], school[2], school[3], school[4]
+		it(("names %s damage"):format(label), function()
+			local text = ("Equip: Increases damage done by %s spells and effects by up to 12."):format(inGame)
+			local schoolStats = { ["ITEM_MOD_" .. key .. "_DAMAGE_DONE_SHORT"] = 12 }
+			assert.are.same({ L(kind, ("+12 %s damage"):format(label)) }, Replace(text, schoolStats, "enUS"))
+		end)
+	end
 end)
 
 describe("MP5", function()
@@ -848,6 +864,21 @@ describe("compact lines in the client's language", function()
 			Localized(text, { ITEM_MOD_SPELL_DAMAGE_VS_BEAST_SHORT = 15 })
 		)
 	end)
+
+	it(
+		"keeps the English line for deDE spell damage vs beasts (Bestien vs Wildtiere), trusting attack power's",
+		function()
+			local deStrings = fakes.LocaleStrings("deDE")
+			local apText = "Equip: +15 Attack Power when fighting Beasts."
+			local spText = "Equip: Increases damage done to Beasts by magical spells and effects by up to 15."
+			local apLines =
+				ns.GetReplacement(apText, { ITEM_MOD_ATTACK_POWER_VS_BEAST_SHORT = 15 }, Context("enUS", Lines(apText)))
+			local spLines =
+				ns.GetReplacement(spText, { ITEM_MOD_SPELL_DAMAGE_VS_BEAST_SHORT = 15 }, Context("enUS", Lines(spText)))
+			assert.are.equal("+15 Angriffskraft gegen Wildtiere", ns.LocalizeLines(apLines, Names(deStrings))[1].text)
+			assert.are.equal("+15 spell damage vs beasts", ns.LocalizeLines(spLines, Names(deStrings))[1].text)
+		end
+	)
 
 	it("keeps the English line when two creature types share the attack power vs name's last word", function()
 		local statNames = {

@@ -16,8 +16,8 @@ local function Spells(data)
 end
 
 describe("update-totems.ps1", function()
-	it("writes a raid stat aura with Enhancing Totems +15% bounds (Strength of Earth Totem)", function()
-		-- Effect 65 (raid), aura 29 misc 0 (Strength) of 7, 30 yd, 5 min; ceil(7 * 1.15) = 9
+	it("writes raid stat auras with Enhancing Totems +15% bounds (Strength of Earth and Grace of Air)", function()
+		-- Strength of Earth: effect 65 (raid), aura 29 misc 0 (Strength) of 7, 30 yd, 5 min; ceil(7 * 1.15) = 9
 		assert.are.same({
 			stat = "ITEM_MOD_STRENGTH_SHORT",
 			scope = "RAID",
@@ -28,10 +28,21 @@ describe("update-totems.ps1", function()
 			minValue = 7,
 			maxValue = 9,
 		}, ns.TOTEMS[8075])
+		-- Grace of Air: effect 65 (raid), aura 29 misc 1 (Agility) of 49, 30 yd, 5 min; ceil(49 * 1.15) = 57
+		assert.are.same({
+			stat = "ITEM_MOD_AGILITY_SHORT",
+			scope = "RAID",
+			numbers = { 5, 5 },
+			health = 5,
+			radius = 30,
+			minutes = 5,
+			minValue = 49,
+			maxValue = 57,
+		}, ns.TOTEMS[8835])
 	end)
 
-	it("writes a fixed resistance aura without talent bounds (Fire Resistance Totem)", function()
-		-- Effect 65 (raid), aura 22 misc 4 (Fire Resistance) of 30, 30 yd, 5 min
+	it("writes fixed resistance auras without talent bounds (Fire, Nature and Frost Resistance)", function()
+		-- Effect 65 (raid), aura 22 misc 4 (Fire), 8 (Nature) and 16 (Frost) of 30, 30 yd, 5 min
 		assert.are.same({
 			stat = "RESISTANCE2_NAME",
 			scope = "RAID",
@@ -41,6 +52,24 @@ describe("update-totems.ps1", function()
 			minutes = 5,
 			value = 30,
 		}, ns.TOTEMS[8184])
+		assert.are.same({
+			stat = "RESISTANCE3_NAME",
+			scope = "RAID",
+			numbers = { 5, 5, 30 },
+			health = 5,
+			radius = 30,
+			minutes = 5,
+			value = 30,
+		}, ns.TOTEMS[10595])
+		assert.are.same({
+			stat = "RESISTANCE4_NAME",
+			scope = "RAID",
+			numbers = { 5, 5, 30 },
+			health = 5,
+			radius = 30,
+			minutes = 5,
+			value = 30,
+		}, ns.TOTEMS[8181])
 	end)
 
 	it(
@@ -100,7 +129,7 @@ describe("update-totems.ps1", function()
 			maxValue = 5,
 			perSeconds = 2,
 		}, ns.TOTEMS[5675])
-		-- Mana Tide: effect 35, aura 24 of 88 every 3s, 13000ms with ${$d-1} = 12 sec; ceil(88 * 1.25) = 110
+		-- Mana Tide R1: effect 35, aura 24 of 88 every 3s, 13000ms with ${$d-1} = 12 sec; ceil(88 * 1.25) = 110
 		assert.are.same({
 			stat = "MP5",
 			scope = "PARTY",
@@ -112,6 +141,18 @@ describe("update-totems.ps1", function()
 			maxValue = 110,
 			perSeconds = 3,
 		}, ns.TOTEMS[16190])
+		-- Mana Tide R4 (Forever): effect 35, aura 24 of 290 every 3s, 13000ms with ${$d-1} = 12 sec; ceil(290 * 1.25) = 363
+		assert.are.same({
+			stat = "MP5",
+			scope = "PARTY",
+			numbers = { 5, 12, 3 },
+			health = 5,
+			radius = 30,
+			seconds = 12,
+			minValue = 290,
+			maxValue = 363,
+			perSeconds = 3,
+		}, ns.TOTEMS[1325256])
 	end)
 
 	it("writes Flametongue's speed-scaled Fire damage range using SpellDescriptionVariables (1.12x)", function()
@@ -147,6 +188,9 @@ describe("update-totems.ps1", function()
 
 	it("leaves out offensive, utility and non-Shaman spells", function()
 		-- Not 3599 (Searing Totem), 8143 (Tremor Totem) or 10015 (Blacksmith Hammer)
-		assert.are.same({ 5394, 5675, 8071, 8075, 8184, 8227, 8512, 15107, 16190 }, Spells(ns.TOTEMS))
+		assert.are.same(
+			{ 5394, 5675, 8071, 8075, 8181, 8184, 8227, 8512, 8835, 10595, 15107, 16190, 1325256 },
+			Spells(ns.TOTEMS)
+		)
 	end)
 end)

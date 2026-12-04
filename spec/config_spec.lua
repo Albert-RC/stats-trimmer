@@ -8,13 +8,24 @@ describe("DEFAULTS", function()
 	local ns = LoadConfig()
 
 	it("has a default color for every line kind (green for items/consumables, Blizzard gold for totems)", function()
-		local groupTabs = {}
-		for _, group in ipairs(ns.COLOR_GROUPS) do
-			groupTabs[group.key] = group.tab
-		end
+		local totemKinds = {
+			totemStrength = true,
+			totemPhysicalDamage = true,
+			totemFrostResistance = true,
+			totemFireDamage = true,
+			totemFireResistance = true,
+			totemHp5 = true,
+			totemMp5 = true,
+			totemAgility = true,
+			totemNatureResistance = true,
+			totemRangedDamage = true,
+			totemWindfury = true,
+			totemParty = true,
+			totemRaid = true,
+		}
 		for _, kind in ipairs(ns.COLOR_KINDS) do
-			local expected = groupTabs[kind.group] == "totems" and { r = 1, g = 0.82, b = 0 } or { r = 0, g = 1, b = 0 }
-			assert.are.same(expected, ns.DEFAULTS.colors[kind.key])
+			local expected = totemKinds[kind.key] and { r = 1, g = 0.82, b = 0 } or { r = 0, g = 1, b = 0 }
+			assert.are.same({ kind.key, expected }, { kind.key, ns.DEFAULTS.colors[kind.key] })
 		end
 	end)
 
@@ -32,65 +43,113 @@ describe("DEFAULTS", function()
 		assert.are.same({ r = 0, g = 1, b = 0 }, ns.GetDefaultColor("spellDamage"))
 	end)
 
-	it("covers every colored kind the rules can produce", function()
-		assert.are.equal(77, #ns.COLOR_KINDS)
-		local keys = {}
+	it("covers every colored kind the rules actually produce, with no orphan color rows", function()
+		local full = helpers.LoadAddon("StatsTrimmer", {
+			"Util.lua",
+			"Config.lua",
+			"FoodData.lua",
+			"AlchemyData.lua",
+			"MiscData.lua",
+			"TotemData.lua",
+			"Rules.lua",
+			"ConsumableRules.lua",
+			"TotemRules.lua",
+		})
+		local produced = {}
+		local function Record(lines)
+			assert.is_not_nil(lines)
+			for _, line in ipairs(lines) do
+				if line.kind then
+					produced[line.kind] = true
+				end
+			end
+		end
+
+		-- Every equip rule (point stats, spell power/damage/healing, schools, regen, vs creature, weapon skills, ratings)
+		local equipContext = {
+			equipPrefix = "Equip:",
+			GetCreatureTypeName = function()
+				return "Beast"
+			end,
+			GetStatName = function()
+				return nil
+			end,
+			FoldCase = string.lower,
+		}
+		local equipCases = {
+			{ "Equip: +26 spell power.", { ITEM_MOD_SPELL_POWER_SHORT = 26 } },
+			{
+				"Equip: +10 spell damage and +30 healing.",
+				{ ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 10, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 30 },
+			},
+			{ "Equip: +4 MP5 every 5 sec.", { ITEM_MOD_MANA_REGENERATION_SHORT = 4 } },
+			{ "Equip: +5 HP5 every 5 sec.", { ITEM_MOD_HEALTH_REGEN_SHORT = 5 } },
+			{ "Equip: +4 attack power.", { ITEM_MOD_ATTACK_POWER_SHORT = 4 } },
+			{ "Equip: +6 attack power vs beasts.", { ITEM_MOD_ATTACK_POWER_VS_BEAST_SHORT = 6 } },
+			{ "Equip: +20 spell damage vs undead.", { ITEM_MOD_SPELL_DAMAGE_VS_UNDEAD_SHORT = 20 } },
+			{ "Equip: +3 defense.", { ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 3 } },
+			{ "Equip: +12 ranged attack power.", { ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 12 } },
+			{ "Equip: +30 feral attack power.", { ITEM_MOD_FERAL_ATTACK_POWER_SHORT = 30 } },
+			{ "Equip: +15 block value.", { ITEM_MOD_BLOCK_VALUE_SHORT = 15 } },
+			{ "Equip: +10 spell penetration.", { ITEM_MOD_SPELL_PENETRATION_SHORT = 10 } },
+			{ "Equip: +7 swords.", { ITEM_MOD_SWORDS_SHORT = 7 } },
+			{ "Equip: +1% block.", { ITEM_MOD_BLOCK_RATING_SHORT = 5 } },
+			{ "Equip: +1% hit.", { ITEM_MOD_HIT_RATING_SHORT = 10 } },
+			{ "Equip: +1% crit.", { ITEM_MOD_CRIT_RATING_SHORT = 14 } },
+			{ "Equip: +1% spell hit.", { ITEM_MOD_HIT_SPELL_RATING_SHORT = 8 } },
+			{ "Equip: +1% spell crit.", { ITEM_MOD_CRIT_SPELL_RATING_SHORT = 14 } },
+			{ "Equip: +1% dodge.", { ITEM_MOD_DODGE_RATING_SHORT = 12 } },
+			{ "Equip: +1% parry.", { ITEM_MOD_PARRY_RATING_SHORT = 12 } },
+			{ "Equip: +12 arcane.", { ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = 12 } },
+			{ "Equip: +12 fire.", { ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = 12 } },
+			{ "Equip: +32 frost.", { ITEM_MOD_FROST_DAMAGE_DONE_SHORT = 32 } },
+			{ "Equip: +12 holy.", { ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = 12 } },
+			{ "Equip: +12 nature.", { ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = 12 } },
+			{ "Equip: +12 shadow.", { ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = 12 } },
+		}
+		for _, case in ipairs(equipCases) do
+			equipContext.lines = { { leftText = case[1] } }
+			Record(full.GetReplacement(case[1], case[2], equipContext))
+		end
+
+		-- Every generated food, alchemy, misc and totem entry
+		local useContext = { usePrefix = "Use:" }
+		for _, entry in pairs(full.FOODS) do
+			local numbers = { unpack(entry.numbers) }
+			for _, line in ipairs(entry.lines) do
+				if line.amount then
+					table.insert(numbers, line.amount)
+				end
+			end
+			if entry.experience then
+				table.insert(numbers, entry.experience)
+			end
+			Record(full.GetFoodReplacement("Use: " .. table.concat(numbers, " "), entry, useContext))
+		end
+		for _, entry in pairs(full.ALCHEMY) do
+			Record(full.GetAlchemyReplacement("Use: " .. table.concat(entry.numbers, " "), entry, useContext))
+		end
+		for _, entry in pairs(full.MISC) do
+			Record(full.GetMiscReplacement("Use: " .. table.concat(entry.numbers, " "), entry, useContext))
+		end
+		for _, entry in pairs(full.TOTEMS) do
+			local numbers = { unpack(entry.numbers) }
+			table.insert(numbers, entry.radius)
+			if entry.range then
+				table.insert(numbers, entry.minValue)
+				table.insert(numbers, entry.maxValue)
+			elseif entry.value == nil then
+				table.insert(numbers, entry.minValue)
+			end
+			Record(full.GetTotemReplacement(table.concat(numbers, " "), entry))
+		end
+
+		local configured = {}
 		for _, kind in ipairs(ns.COLOR_KINDS) do
-			keys[kind.key] = true
+			configured[kind.key] = true
+			assert.is_not_nil(ns.DEFAULTS.colors[kind.key])
 		end
-		for _, key in ipairs({
-			"spellPower",
-			"spellDamage",
-			"spellHealing",
-			"arcaneDamage",
-			"fireDamage",
-			"frostDamage",
-			"holyDamage",
-			"natureDamage",
-			"shadowDamage",
-			"mp5",
-			"hp5",
-			"attackPower",
-			"attackPowerVs",
-			"defense",
-			"blockRating",
-			"hitRating",
-			"critRating",
-			"spellHitRating",
-			"spellCritRating",
-			"dodgeRating",
-			"parryRating",
-			"blockValue",
-			"weaponSkill",
-			"spellDamageVs",
-			"rangedAttackPower",
-			"feralAttackPower",
-			"spellPenetration",
-			"health",
-			"mana",
-			"experience",
-			"stamina",
-			"intellect",
-			"strength",
-			"agility",
-			"spirit",
-			"armor",
-			"totemStrength",
-			"totemAgility",
-			"totemFireResistance",
-			"totemFrostResistance",
-			"totemNatureResistance",
-			"totemPhysicalDamage",
-			"totemRangedDamage",
-			"totemHp5",
-			"totemMp5",
-			"totemWindfury",
-			"totemFireDamage",
-			"totemParty",
-			"totemRaid",
-		}) do
-			assert.is_true(keys[key])
-		end
+		assert.are.same(configured, produced)
 	end)
 end)
 
@@ -457,15 +516,27 @@ describe("LoadSettings", function()
 		ns = LoadConfig()
 	end)
 
-	it("returns the defaults when nothing is saved", function()
+	it("returns the defaults when nothing is saved, with Blizzard gold for totems", function()
 		local settings = ns.LoadSettings(nil)
 		assert.are.equal("CTRL", settings.originalTextKey)
 		assert.are.equal("CLIENT", settings.language)
 		assert.is_false(settings.splitSpellPower)
 		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.frostDamage)
 		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellPower)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemStrength)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemRaid)
 		assert.are.same({}, settings.collapsedSections)
 		assert.are.equal(200, settings.minimap.angle)
+	end)
+
+	it("starts fresh when saved settings or colors aren't a table", function()
+		local fromString = ns.LoadSettings("corrupt")
+		assert.are.equal("CTRL", fromString.originalTextKey)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, fromString.colors.totemParty)
+
+		local badColors = ns.LoadSettings({ colors = "red" })
+		assert.are.same({ r = 0, g = 1, b = 0 }, badColors.colors.spellDamage)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, badColors.colors.totemWindfury)
 	end)
 
 	it("keeps saved values and fills the missing ones", function()
@@ -508,15 +579,26 @@ describe("LoadSettings", function()
 			originalTextKey = "F13",
 			language = "KLINGON",
 			splitSpellPower = "yes",
-			colors = { spellDamage = { r = 2, g = 0, b = 0 }, hp5 = "red" },
+			colors = {
+				spellDamage = { r = 2, g = 0, b = 0 },
+				spellHealing = { r = -0.1, g = 0, b = 0 },
+				mp5 = { r = 0, g = 1 },
+				hp5 = "red",
+				totemStrength = { r = 0, g = 2, b = 0 },
+			},
 			minimap = "left",
 		})
 		assert.are.equal("CTRL", settings.originalTextKey)
 		assert.are.equal("CLIENT", settings.language)
 		assert.is_false(settings.splitSpellPower)
 		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellDamage)
+		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellHealing)
+		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.mp5)
 		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.hp5)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemStrength)
 		assert.are.equal(200, settings.minimap.angle)
+		assert.are.equal("CLIENT", ns.LoadSettings({ language = 123 }).language)
+		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = "90" } }).minimap.angle)
 	end)
 
 	it("replaces numbers that aren't finite with defaults", function()
