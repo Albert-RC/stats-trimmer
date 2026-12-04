@@ -37,7 +37,6 @@ end
 local function CreateClassPalette()
 	classPalette = CreateFrame("Frame", nil, ColorPickerFrame)
 	classPalette:Hide()
-	classPalette:SetSize(#CLASS_SORT_ORDER * PALETTE_SWATCH_STEP, 16)
 	-- Under the color wheel, on the hex box's baseline
 	classPalette:SetPoint("BOTTOMLEFT", 23, 44)
 	local index = 0
@@ -54,6 +53,7 @@ local function CreateClassPalette()
 			index = index + 1
 		end
 	end
+	classPalette:SetSize(index * PALETTE_SWATCH_STEP, 16)
 	-- Only when the pick ends: the picker also hides with UIParent (Alt+Z), still shown and serving the pick
 	ColorPickerFrame:HookScript("OnHide", function()
 		if not ColorPickerFrame:IsShown() then

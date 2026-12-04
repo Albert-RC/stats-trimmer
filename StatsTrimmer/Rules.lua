@@ -7,6 +7,7 @@
 -- context.GetStatName(key)        the client's name for a stat key ("Poder de ataque contra bestias"), or nil
 --                                 for a missing or untrusted name: a getter made with ns.TrustedNames
 -- context.FoldCase(text)          text folded to lowercase, Unicode-aware ("Élémentaire" -> "élémentaire")
+-- context.splitSpellPower         when true, splits combined spell power into spell damage and spell healing
 --
 -- The tooltip wording varies per locale, so lines are matched to the item's stats by their numbers. Each
 -- rule turns the item's stats into claims on its equip lines; a line is only rewritten when exactly one
@@ -16,9 +17,11 @@ local _, ns = ...
 
 local NumbersMatch = ns.NumbersMatch
 local GetOnlyPercent = ns.GetOnlyPercent
-local FormatLine = ns.FormatLine
+local BuildLineText = ns.BuildLineText
 local Line = ns.CompactLine
 local StatLine = ns.StatLine
+local FormatMeta = ns.FormatMeta
+local FormatDetails = ns.FormatDetails
 local ENGLISH_NAMES = ns.ENGLISH_NAMES
 
 -- Creature types a stat can be restricted to: stat key suffix -> creature type ID and output label.
@@ -82,6 +85,17 @@ local PERCENT_RATINGS = {
 	ITEM_MOD_PARRY_RATING_SHORT = "parryRating",
 }
 
+-- Single magic school damage: ITEM_MOD_<school>_DAMAGE_DONE_SHORT -> line kind. Any other
+-- ITEM_MOD_*_DAMAGE_DONE_SHORT besides SPELL (e.g. PHYSICAL) still claims its number so it keeps its text.
+local SCHOOL_KINDS = {
+	ARCANE = "arcaneDamage",
+	FIRE = "fireDamage",
+	FROST = "frostDamage",
+	HOLY = "holyDamage",
+	NATURE = "natureDamage",
+	SHADOW = "shadowDamage",
+}
+
 -- A claim is a stat (or a group of stats) that can own equip lines:
 --   numbers   { a[, b] }: the numbers its line shows, exactly (ns.NumbersMatch)
 --   percent   true instead of numbers: its line shows a lone percentage
@@ -107,12 +121,21 @@ local function VsKey(stat, typeKey)
 	return "ITEM_MOD_" .. stat .. "_VS_" .. typeKey .. "_SHORT"
 end
 
+-- Splits an ITEM_MOD_<stat>_VS_<TYPE>_SHORT key into its stat ("ATTACK_POWER") and creature type ("BEAST")
+function ns.ParseVsStat(key)
+	return key:match("^ITEM_MOD_([%u_]-)_VS_(%u+)_SHORT$")
+end
+
+local function VsEnglishName(vs, labels)
+	return ENGLISH_NAMES[vs.base] .. " vs " .. table.concat(labels, "/")
+end
+
 -- The addon's English for a "<stat> vs <creature type>" stat key ("attack power vs beasts"), or nil for a key that
 -- isn't one of them
 function ns.GetVsEnglishName(key)
-	local stat, typeKey = key:match("^ITEM_MOD_([%u_]-)_VS_(%u+)_SHORT$")
+	local stat, typeKey = ns.ParseVsStat(key)
 	local vs, creatureType = VS_STATS[stat], VS_CREATURE_TYPES[typeKey]
-	return vs and creatureType and ENGLISH_NAMES[vs.base] .. " vs " .. creatureType.label or nil
+	return vs and creatureType and VsEnglishName(vs, { creatureType.label }) or nil
 end
 
 -- A stat name getter like GetStatName that leaves out the names of "<stat> vs <creature type>" stats it
@@ -219,7 +242,7 @@ ns.Rules = {
 		claims = function(stats, _, Add)
 			local mp5 = stats.ITEM_MOD_MANA_REGENERATION_SHORT
 			if mp5 then
-				Add(Claim({ mp5, 5 }, { Line("mp5", mp5, "MP5") }))
+				Add(Claim({ mp5, 5 }, { StatLine("mp5", mp5, "MP5") }))
 			end
 		end,
 	},
@@ -229,7 +252,7 @@ ns.Rules = {
 		claims = function(stats, _, Add)
 			local hp5 = stats.ITEM_MOD_HEALTH_REGEN_SHORT
 			if hp5 then
-				Add(Claim({ hp5, 5 }, { Line("hp5", hp5, "HP5") }))
+				Add(Claim({ hp5, 5 }, { StatLine("hp5", hp5, "HP5") }))
 			end
 		end,
 	},
@@ -249,7 +272,7 @@ ns.Rules = {
 		name = "stat vs creature type",
 		claims = function(stats, context, Add)
 			for key, value in pairs(stats) do
-				local stat, typeKey = key:match("^ITEM_MOD_([%u_]-)_VS_(%u+)_SHORT$")
+				local stat, typeKey = ns.ParseVsStat(key)
 				local vs = VS_STATS[stat]
 				if vs then
 					local creatureType = VS_CREATURE_TYPES[typeKey]
@@ -326,15 +349,19 @@ ns.Rules = {
 		end,
 	},
 	{
-		-- Single school damage, e.g. ITEM_MOD_FROST_DAMAGE_DONE_SHORT -> "+32 frost damage"
+		-- Single school damage, e.g. ITEM_MOD_FROST_DAMAGE_DONE_SHORT -> "+32 frost damage". Any other
+		-- *_DAMAGE_DONE_SHORT besides SPELL (e.g. PHYSICAL) still claims its number without rendering.
 		name = "school damage",
 		claims = function(stats, _, Add)
 			for key, value in pairs(stats) do
 				local school = key:match("^ITEM_MOD_(%u+)_DAMAGE_DONE_SHORT$")
 				if school and school ~= "SPELL" then
-					-- A school ENGLISH_NAMES lacks is still named, after its key
-					local name = ENGLISH_NAMES[key] or school:lower() .. " damage"
-					Add(Claim({ value }, { Line(school:lower() .. "Damage", value, name, { key }) }))
+					local kind = SCHOOL_KINDS[school]
+					if kind then
+						Add(Claim({ value }, { StatLine(kind, value, key) }))
+					else
+						Add({ numbers = { value }, size = 1 })
+					end
 				end
 			end
 		end,
@@ -457,8 +484,7 @@ local function CombineCreatures(claims, text, FoldCase)
 		table.insert(keys, entry.creature.key)
 	end
 	local vs = VS_STATS[stat]
-	local name = ENGLISH_NAMES[vs.base] .. " vs " .. table.concat(labels, "/")
-	return { Line(vs.kind, claims[1].creature.value, name, keys) }
+	return { Line(vs.kind, claims[1].creature.value, VsEnglishName(vs, labels), keys) }
 end
 
 -- Compact lines for an equip line (possibly empty, meaning "remove it"), or nil to keep its text: it isn't
@@ -506,13 +532,13 @@ end
 
 -- The names for a line's stats, or nil if any is missing or the line is already localized. A line without stats
 -- (MP5, HP5) keeps its own name.
-local function GetStatNames(line, GetStatName)
+local function GetStatNames(line, GetText)
 	if not line.stats then
 		return line.name and { line.name }
 	end
 	local names = {}
 	for i, key in ipairs(line.stats) do
-		local name = GetStatName(key)
+		local name = GetText(key)
 		if not name then
 			return nil
 		end
@@ -521,24 +547,22 @@ local function GetStatNames(line, GetStatName)
 	return names
 end
 
--- The compact lines with Blizzard's names from GetStatName (a getter made with ns.TrustedNames) instead of
+-- The compact lines with Blizzard's names from GetText (a getter made with ns.TrustedNames) instead of
 -- English ("+10 Daño con hechizos"), consumable and totem lines' prefixes and details included ("(24 s)"). A line
 -- naming several stats (a group of weapon skills, several creature types) becomes one line per stat. A line stays
 -- as it is when one of its names is missing or untrusted, so a second pass with other names can still translate it.
-function ns.LocalizeLines(lines, GetStatName)
+function ns.LocalizeLines(lines, GetText)
 	local localized = {}
 	for _, line in ipairs(lines) do
 		if line.meta then
-			local text = ns.FormatMeta(line.meta, GetStatName)
+			local text = FormatMeta(line.meta, GetText)
 			table.insert(localized, text and { kind = line.kind, text = text } or line)
 		else
-			local names = GetStatNames(line, GetStatName)
-			local details = names and ns.FormatDetails(line.details, GetStatName)
+			local names = GetStatNames(line, GetText)
+			local details = names and FormatDetails(line.details, GetText)
 			if details then
-				local prefix = ns.FormatPrefix(line.details)
-				local minus = line.details and line.details.minus
 				for _, name in ipairs(names) do
-					local text = prefix .. FormatLine(line.value, line.percent, name, minus) .. details
+					local text = BuildLineText(line.value, line.percent, name, line.details, details)
 					table.insert(localized, { kind = line.kind, text = text })
 				end
 			else

@@ -13,8 +13,12 @@
 -- restores) and the experience bonus some players see. Anything else keeps its original text.
 local _, ns = ...
 
+local CompactLine = ns.CompactLine
 local StatLine = ns.StatLine
 local ResolvePlural = ns.ResolvePlural
+local ExtractNumbers = ns.ExtractNumbers
+local ParseVsStat = ns.ParseVsStat
+local GetVsEnglishName = ns.GetVsEnglishName
 
 -- The stat keys FoodData.lua uses -> line kind. Their English names are ns.ENGLISH_NAMES'.
 local FOOD_KINDS = {
@@ -82,11 +86,6 @@ local ALCHEMY_COOLDOWNS = { { 3, "secondsFormat" }, { 2, "minutesFormat" } }
 -- knowing: a line that shows it keeps its original text.
 local MISC_COOLDOWNS = { { 1, "secondsFormat" } }
 
--- The text without the client's plural escapes ("|4Sec:Sec;"): their 4 isn't a number the player sees
-local function WithoutEscapes(text)
-	return (text:gsub("|4[^;]*;", ""))
-end
-
 -- A Lua pattern for the cooldown texts a Blizzard format string makes, capturing what its %s stands for. A
 -- duration has no parentheses, so the match can't start at an earlier one in the line ("Punkt(e)" in deDE).
 local function CooldownPattern(format)
@@ -125,18 +124,6 @@ local function WithoutCooldown(text, context, cooldowns)
 		return nil
 	end
 	return text:sub(1, start - 1)
-end
-
--- How many times the line shows each number, and how many numbers it shows. A thousands separator ("1,200",
--- "2.148") is part of the number.
-local function CountNumbers(text)
-	local counts, total = {}, 0
-	for number in WithoutEscapes(text):gsub("(%d)[,%.](%d%d%d)%f[%D]", "%1%2"):gmatch("%d+") do
-		local value = tonumber(number)
-		counts[value] = (counts[value] or 0) + 1
-		total = total + 1
-	end
-	return counts, total
 end
 
 -- Takes one of the line's numbers; false when the line doesn't show it (any more)
@@ -189,7 +176,8 @@ local function GetUseReplacement(text, entry, context, cooldowns, Line)
 		return nil
 	end
 
-	local counts, left = CountNumbers(body)
+	local counts, numbers = ExtractNumbers(body)
+	local left = #numbers
 	for _, number in ipairs(entry.numbers) do
 		if not Take(counts, number) then
 			return nil
@@ -238,16 +226,12 @@ end
 
 -- A potion's, elixir's or flask's compact line. The data line holds how long it lasts: seconds, minutes or hours.
 local function AlchemyLine(line, value)
-	local vsStat = line.stat:match("^ITEM_MOD_([%u_]-)_VS_%u+_SHORT$")
+	local vsStat = ParseVsStat(line.stat)
 	if vsStat then
-		local kind, name = ALCHEMY_VS_KINDS[vsStat], ns.GetVsEnglishName(line.stat)
-		return kind and name and ns.CompactLine(kind, value, name, { line.stat }, line.percent, line)
+		local kind, name = ALCHEMY_VS_KINDS[vsStat], GetVsEnglishName(line.stat)
+		return kind and name and CompactLine(kind, value, name, { line.stat }, line.percent, line)
 	end
 	local kind = ALCHEMY_KINDS[line.stat]
-	if line.stat == "MP5" or line.stat == "HP5" then
-		-- Named the same in every language
-		return ns.CompactLine(kind, value, line.stat, nil, false, line)
-	end
 	return kind and StatLine(kind, value, line.stat, line.percent, line)
 end
 
