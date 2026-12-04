@@ -63,9 +63,12 @@ describe("Minimap button", function()
 
 		it("stays where MinimapButtonButton put it", function()
 			button:SetParent(fakes.NewFrame(wow, "Frame", "MinimapButtonButtonContainer"))
-			local points = button.points
+			local before = {}
+			for index, point in ipairs(button.points) do
+				before[index] = { unpack(point) }
+			end
 			fakes.Fire(wow.env.Minimap, "OnSizeChanged")
-			assert.are.equal(points, button.points)
+			assert.are.same(before, button.points)
 		end)
 
 		it("waits for the saved angle", function()

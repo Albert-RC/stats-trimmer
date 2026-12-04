@@ -12,32 +12,41 @@ local COSEDORA_STATS = {
 }
 local CRIT_LINE = "Equipar: Mejora tu probabilidad de conseguir un golpe crítico un 1%."
 
+-- Registered line pre-call handler for one TooltipDataLineType
+local function PreCall(wow, lineType)
+	for _, entry in ipairs(wow.preCalls) do
+		if entry.lineType == lineType then
+			return entry.handler
+		end
+	end
+	error(("no pre-call registered for line type %s"):format(tostring(lineType)))
+end
+
+local function LineTexts(lines)
+	local texts = {}
+	for _, line in ipairs(lines) do
+		table.insert(texts, line.text)
+	end
+	return texts
+end
+
+local function TooltipTexts(tooltip)
+	return LineTexts(tooltip.lines)
+end
+
 -- The tooltip glue with settings loaded, as it runs after ADDON_LOADED. Returns the world, the addon
--- namespace and the registered line pre-call. `prepare(wow)` can change the world before the addon loads;
+-- namespace and the registered None-line pre-call. `prepare(wow)` can change the world before the addon loads;
 -- `locale` is the client's (esES by default).
 local function Setup(prepare, locale)
 	local wow = fakes.NewWoW({ locale = locale })
 	if prepare then
 		prepare(wow)
 	end
-	local ns = helpers.LoadAddon("StatsTrimmer", {
-		"Util.lua",
-		"Config.lua",
-		"Locales.lua",
-		"FoodData.lua",
-		"AlchemyData.lua",
-		"MiscData.lua",
-		"TotemData.lua",
-		"Rules.lua",
-		"ConsumableRules.lua",
-		"TotemRules.lua",
-		"Localization.lua",
-		"Tooltip.lua",
-	}, wow.env)
+	local ns = helpers.LoadAddon("StatsTrimmer", helpers.TocFiles("StatsTrimmer", "Tooltip.lua"), wow.env)
 	ns.db = ns.LoadSettings(nil)
 	wow.items["item:cosedora"] = COSEDORA_STATS
 	wow.items["item:crit"] = { ITEM_MOD_CRIT_RATING_SHORT = 14 }
-	return wow, ns, wow.preCalls[1].handler
+	return wow, ns, PreCall(wow, wow.env.Enum.TooltipDataLineType.None)
 end
 
 -- Runs the pre-call on one line of an item tooltip; returns whether the line was consumed and the lines
@@ -45,6 +54,23 @@ end
 local function ProcessLine(wow, preCall, text, data, leftColor)
 	local tooltip = fakes.ItemTooltip(wow, data or { hyperlink = "item:cosedora" })
 	local consumed = preCall(tooltip, { leftText = text, leftColor = leftColor or fakes.Color(0, 1, 0) })
+	return consumed, tooltip.lines
+end
+
+local function UseLine(wow, text, spellID)
+	return {
+		leftText = text,
+		leftColor = fakes.Color(0, 1, 0),
+		type = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse,
+		spellID = spellID,
+	}
+end
+
+-- Runs the Use-line pre-call on one item tooltip line; returns whether it was consumed and the lines the addon added
+local function ProcessUse(wow, text, spellID, tooltip)
+	local preCall = PreCall(wow, wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse)
+	tooltip = tooltip or fakes.ItemTooltip(wow, { hyperlink = "item:use" })
+	local consumed = preCall(tooltip, UseLine(wow, text, spellID))
 	return consumed, tooltip.lines
 end
 
@@ -120,12 +146,7 @@ describe("Tooltip line pre-call", function()
 
 	describe("language", function()
 		local function Texts(text, data)
-			local _, lines = ProcessLine(wow, preCall, text, data)
-			local texts = {}
-			for _, line in ipairs(lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
+			return LineTexts(select(2, ProcessLine(wow, preCall, text, data)))
 		end
 
 		it("is the client's by default, with Blizzard's names in lowercase", function()
@@ -358,42 +379,21 @@ describe("Food Use lines", function()
 		.. "spend at least 10 sec eating, you will become well fed and gain 10 Attack Power for 15 min. Además, la "
 		.. "experiencia obtenida al matar enemigos aumenta un 5%. (1 |4s:s; de tiempo de reutilización)."
 	local MOREL_SPELL, SNAPPER_SPELL = 435, 1249506
-	local wow, ns, preCall
-
-	local function UseLine(text, spellID)
-		return {
-			leftText = text,
-			leftColor = fakes.Color(0, 1, 0),
-			type = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse,
-			spellID = spellID,
-		}
-	end
-
-	-- Runs the Use line pre-call on a food's line; returns whether it was consumed and the lines the addon added
-	local function ProcessUseLine(text, spellID, tooltip)
-		tooltip = tooltip or fakes.ItemTooltip(wow, { hyperlink = "item:food" })
-		local consumed = preCall(tooltip, UseLine(text, spellID))
-		return consumed, tooltip.lines
-	end
+	local wow, ns
 
 	local function Texts(text, spellID)
-		local texts = {}
-		for _, line in ipairs(select(2, ProcessUseLine(text, spellID))) do
-			table.insert(texts, line.text)
-		end
-		return texts
+		return LineTexts(select(2, ProcessUse(wow, text, spellID)))
 	end
 
 	before_each(function()
 		wow, ns = Setup()
-		preCall = wow.preCalls[2].handler
 	end)
 
 	it("replaces a food's Use line with compact lines in the saved colors", function()
 		ns.db.colors.health = { r = 1, g = 0, b = 0 }
 		ns.db.colors.attackPower = { r = 0, g = 0, b = 1 }
 		ns.db.colors.experience = { r = 1, g = 1, b = 0 }
-		local consumed, lines = ProcessUseLine(SNAPPER_LINE, SNAPPER_SPELL)
+		local consumed, lines = ProcessUse(wow, SNAPPER_LINE, SNAPPER_SPELL)
 		assert.is_true(consumed)
 		assert.are.same({
 			{ text = "+530 salud (24 s)", r = 1, g = 0, b = 0 },
@@ -425,13 +425,9 @@ describe("Food Use lines", function()
 
 	it("is replaced in the item tooltips the client builds, by the Use line pre-call only", function()
 		fakes.ShowItem(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
-			lines = { { leftText = "Colmenilla esponjosa" }, UseLine(MOREL_LINE, MOREL_SPELL) },
+			lines = { { leftText = "Colmenilla esponjosa" }, UseLine(wow, MOREL_LINE, MOREL_SPELL) },
 		})
-		local texts = {}
-		for _, line in ipairs(wow.env.GameTooltip.lines) do
-			table.insert(texts, line.text)
-		end
-		assert.are.same({ "Colmenilla esponjosa", "+530 salud (24 s)" }, texts)
+		assert.are.same({ "Colmenilla esponjosa", "+530 salud (24 s)" }, TooltipTexts(wow.env.GameTooltip))
 	end)
 
 	describe("leaves the line alone", function()
@@ -441,41 +437,41 @@ describe("Food Use lines", function()
 		end
 
 		it("when its spell isn't a food's", function()
-			AssertUntouched(ProcessUseLine("Usar: Te devuelve a Molino Tarren.", 8690))
+			AssertUntouched(ProcessUse(wow, "Usar: Te devuelve a Molino Tarren.", 8690))
 		end)
 
 		it("when it doesn't show what its food's spell does", function()
-			AssertUntouched(ProcessUseLine(MOREL_LINE, SNAPPER_SPELL))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE, SNAPPER_SPELL))
 		end)
 
 		it("when its spell ID is a secret", function()
 			wow.secretTexts[MOREL_SPELL] = true
-			AssertUntouched(ProcessUseLine(MOREL_LINE, MOREL_SPELL))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE, MOREL_SPELL))
 		end)
 
 		it("when its text is a secret", function()
 			wow.secretTexts[MOREL_LINE] = true
-			AssertUntouched(ProcessUseLine(MOREL_LINE, MOREL_SPELL))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE, MOREL_SPELL))
 		end)
 
 		it("when another addon only reads it", function()
 			local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:food" })
 			tooltip:SetOwner(wow.env.UIParent, "ANCHOR_NONE")
-			AssertUntouched(ProcessUseLine(MOREL_LINE, MOREL_SPELL, tooltip))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE, MOREL_SPELL, tooltip))
 		end)
 
 		it("while the original text key is held", function()
 			wow.keysDown.CTRL = true
-			AssertUntouched(ProcessUseLine(MOREL_LINE, MOREL_SPELL))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE, MOREL_SPELL))
 		end)
 
 		it("when its cooldown is a minute, not the second foods share", function()
-			AssertUntouched(ProcessUseLine(MOREL_LINE .. " (1 |4min:min; de tiempo de reutilización).", MOREL_SPELL))
+			AssertUntouched(ProcessUse(wow, MOREL_LINE .. " (1 |4min:min; de tiempo de reutilización).", MOREL_SPELL))
 		end)
 
 		it("when it has a cooldown and the client has no text for seconds", function()
 			wow.env.SECONDS_ABBR = nil
-			AssertUntouched(ProcessUseLine(SNAPPER_LINE, SNAPPER_SPELL))
+			AssertUntouched(ProcessUse(wow, SNAPPER_LINE, SNAPPER_SPELL))
 		end)
 	end)
 
@@ -485,7 +481,7 @@ describe("Food Use lines", function()
 		local button = wow.env.CreateFrame("Button")
 		button.mouseOver = true
 		button:SetScript("OnEnter", function(self)
-			fakes.ShowItem(wow, ownTooltip, self, "ANCHOR_RIGHT", { lines = { UseLine(MOREL_LINE, MOREL_SPELL) } })
+			fakes.ShowItem(wow, ownTooltip, self, "ANCHOR_RIGHT", { lines = { UseLine(wow, MOREL_LINE, MOREL_SPELL) } })
 		end)
 		fakes.Fire(button, "OnEnter")
 		assert.are.equal("+530 salud (24 s)", ownTooltip.lines[1].text)
@@ -504,28 +500,16 @@ describe("Potion, elixir and flask Use lines", function()
 		.. "crítico. Dura 30 min. (3 |4s:s; de tiempo de reutilización)."
 	local FRENZY_LINE =
 		"Usar: Aumenta 80 p. el poder de ataque durante 30 s. (2 |4min:min; de tiempo de reutilización)."
-	local wow, ns, preCall
-
-	local function Process(text, spellID)
-		local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:potion" })
-		local consumed = preCall(tooltip, {
-			leftText = text,
-			leftColor = fakes.Color(0, 1, 0),
-			type = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse,
-			spellID = spellID,
-		})
-		return consumed, tooltip.lines
-	end
+	local wow, ns
 
 	before_each(function()
 		wow, ns = Setup()
-		preCall = wow.preCalls[2].handler
 	end)
 
 	it("replaces the line with compact lines in the alchemy tab's colors, without the shared cooldown", function()
 		ns.db.colors.alchemyAgility = { r = 1, g = 0, b = 0 }
 		ns.db.colors.alchemyCritRating = { r = 0, g = 0, b = 1 }
-		local consumed, lines = Process(MONGOOSE_LINE, 17538)
+		local consumed, lines = ProcessUse(wow, MONGOOSE_LINE, 17538)
 		assert.is_true(consumed)
 		assert.are.same({
 			{ text = "+25 agilidad (30 min)", r = 1, g = 0, b = 0 },
@@ -534,30 +518,30 @@ describe("Potion, elixir and flask Use lines", function()
 	end)
 
 	it("shows a flask's hours and a potion's seconds in Blizzard's words, in the language setting", function()
-		assert.are.equal("+1200 salud (2 h)", select(2, Process(TITANS_LINE, 17626))[1].text)
-		assert.are.equal("+80 poder de ataque (30 s)", select(2, Process(FRENZY_LINE, 1251940))[1].text)
+		assert.are.equal("+1200 salud (2 h)", select(2, ProcessUse(wow, TITANS_LINE, 17626))[1].text)
+		assert.are.equal("+80 poder de ataque (30 s)", select(2, ProcessUse(wow, FRENZY_LINE, 1251940))[1].text)
 		ns.db.language = "enUS"
-		assert.are.equal("+1200 health (2 hrs)", select(2, Process(TITANS_LINE, 17626))[1].text)
+		assert.are.equal("+1200 health (2 hrs)", select(2, ProcessUse(wow, TITANS_LINE, 17626))[1].text)
 	end)
 
 	it("leaves the line alone while the alchemy tab's checkbox is cleared, but not food's", function()
 		ns.db.disabledTabs.alchemy = true
-		local consumed, lines = Process(TITANS_LINE, 17626)
+		local consumed, lines = ProcessUse(wow, TITANS_LINE, 17626)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
 		ns.db.disabledTabs = { food = true }
-		assert.is_true((Process(TITANS_LINE, 17626)))
+		assert.is_true((ProcessUse(wow, TITANS_LINE, 17626)))
 	end)
 
 	it("leaves a potion's line alone when the client has no text for minutes", function()
 		wow.env.MINUTES_ABBR = nil
-		local consumed, lines = Process(FRENZY_LINE, 1251940)
+		local consumed, lines = ProcessUse(wow, FRENZY_LINE, 1251940)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
 	end)
 
 	it("leaves the line alone when it doesn't show what its spell does", function()
-		local consumed, lines = Process(TITANS_LINE, 17627)
+		local consumed, lines = ProcessUse(wow, TITANS_LINE, 17627)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
 	end)
@@ -568,27 +552,15 @@ describe("Scroll and other consumable Use lines", function()
 	-- the cooldown scrolls share
 	local SCROLL_LINE = "Usar: Aumenta la agilidad en 17 p. durante 30 min. (1 |4s:s; de tiempo de reutilización)."
 	local RUM_LINE = "Usar: Aumenta el aguante en 10 p. durante 15 min ¡y por si fuera poco, te emborracha!"
-	local wow, ns, preCall
-
-	local function Process(text, spellID)
-		local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:scroll" })
-		local consumed = preCall(tooltip, {
-			leftText = text,
-			leftColor = fakes.Color(0, 1, 0),
-			type = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse,
-			spellID = spellID,
-		})
-		return consumed, tooltip.lines
-	end
+	local wow, ns
 
 	before_each(function()
 		wow, ns = Setup()
-		preCall = wow.preCalls[2].handler
 	end)
 
 	it("replaces the line with compact lines in the misc tab's colors, without the shared cooldown", function()
 		ns.db.colors.miscAgility = { r = 1, g = 0, b = 0 }
-		local consumed, lines = Process(SCROLL_LINE, 12174)
+		local consumed, lines = ProcessUse(wow, SCROLL_LINE, 12174)
 		assert.is_true(consumed)
 		assert.are.same({ { text = "+17 agilidad (30 min)", r = 1, g = 0, b = 0 } }, lines)
 	end)
@@ -596,36 +568,38 @@ describe("Scroll and other consumable Use lines", function()
 	it("says that Rumsey Rum gets you drunk, in the language setting", function()
 		assert.are.equal(
 			"+10 aguante (15 min) ¡y por si fuera poco, te emborracha!",
-			select(2, Process(RUM_LINE, 20875))[1].text
+			select(2, ProcessUse(wow, RUM_LINE, 20875))[1].text
 		)
 		ns.db.language = "frFR"
 		assert.are.equal(
 			"+10 endurance (15 min) et vous rend complètement saoul !",
-			select(2, Process(RUM_LINE, 20875))[1].text
+			select(2, ProcessUse(wow, RUM_LINE, 20875))[1].text
 		)
 	end)
 
 	it("is in English, whole, on a client whose language isn't bundled, which lacks those words", function()
 		wow, ns = Setup(nil, "ruRU")
-		preCall = wow.preCalls[2].handler
 		local line =
 			"Использование: Повышение выносливости на 10 ед. на 15 мин. и жуткое опьянение!"
-		assert.are.equal("+10 stamina (15 min) and gets you drunk to boot!", select(2, Process(line, 20875))[1].text)
+		assert.are.equal(
+			"+10 stamina (15 min) and gets you drunk to boot!",
+			select(2, ProcessUse(wow, line, 20875))[1].text
+		)
 	end)
 
 	it("leaves the line alone while the misc tab's checkbox is cleared, but not alchemy's", function()
 		ns.db.disabledTabs.misc = true
-		local consumed, lines = Process(SCROLL_LINE, 12174)
+		local consumed, lines = ProcessUse(wow, SCROLL_LINE, 12174)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
 		ns.db.disabledTabs = { alchemy = true }
-		assert.is_true((Process(SCROLL_LINE, 12174)))
+		assert.is_true((ProcessUse(wow, SCROLL_LINE, 12174)))
 	end)
 
 	it("leaves a spell a potion or elixir uses too to the alchemy tab (Oil of Olaf's)", function()
 		ns.db.disabledTabs.misc = true
 		local line = "Usar: Aumenta la armadura en 50 p. durante 1 h. (3 |4s:s; de tiempo de reutilización)."
-		assert.is_true((Process(line, 673)))
+		assert.is_true((ProcessUse(wow, line, 673)))
 	end)
 end)
 
@@ -654,17 +628,9 @@ describe("Shaman totem spell descriptions", function()
 		return consumed, tooltip.lines
 	end
 
-	local function Texts(lines)
-		local texts = {}
-		for _, line in ipairs(lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
-	end
-
 	before_each(function()
 		wow, ns = Setup()
-		preCall = wow.preCalls[3].handler
+		preCall = PreCall(wow, wow.env.Enum.TooltipDataLineType.SpellDescription)
 	end)
 
 	it(
@@ -696,7 +662,7 @@ describe("Shaman totem spell descriptions", function()
 		end
 	)
 
-	it("follows the language setting (esES, enUS, deDE) and client strings (ruRU)", function()
+	it("names a totem's lines in the client's language by default (esES)", function()
 		assert.are.same({
 			"20%: +1 ataques extra",
 			"+246 poder de ataque cuerpo a cuerpo",
@@ -704,7 +670,10 @@ describe("Shaman totem spell descriptions", function()
 			"Banda",
 			"30 m",
 			"5 min",
-		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+		}, LineTexts(select(2, ProcessSpell(WF_ES, 10614))))
+	end)
+
+	it("follows the language setting in English (enUS)", function()
 		ns.db.language = "enUS"
 		assert.are.same({
 			"20%: +1 extra attacks",
@@ -713,7 +682,10 @@ describe("Shaman totem spell descriptions", function()
 			"Raid",
 			"30 yd",
 			"5 min",
-		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+		}, LineTexts(select(2, ProcessSpell(WF_ES, 10614))))
+	end)
+
+	it("follows the language setting in German (deDE), keeping capitals", function()
 		ns.db.language = "deDE"
 		assert.are.same({
 			"20%: +1 Zusatzangriffe",
@@ -722,15 +694,17 @@ describe("Shaman totem spell descriptions", function()
 			"Schlachtzug",
 			"30 m",
 			"5 Min.",
-		}, Texts(select(2, ProcessSpell(WF_ES, 10614))))
+		}, LineTexts(select(2, ProcessSpell(WF_ES, 10614))))
+	end)
 
+	it("uses the client's strings on an unbundled locale (ruRU)", function()
 		wow, ns = Setup(nil, "ruRU")
-		preCall = wow.preCalls[3].handler
+		preCall = PreCall(wow, wow.env.Enum.TooltipDataLineType.SpellDescription)
 		local ruText =
 			"Призывает тотем силы земли с 5 ед. здоровья на 5 мин. Сила +53 в радиусе 30 м."
 		assert.are.same(
 			{ "+53 к силе", "здоровье: 5", "Рейд", "30 м", "5 мин" },
-			Texts(select(2, ProcessSpell(ruText, 25361)))
+			LineTexts(select(2, ProcessSpell(ruText, 25361)))
 		)
 	end)
 
@@ -763,7 +737,7 @@ describe("Shaman totem spell descriptions", function()
 		}, "GetTotem", { 2 })
 		assert.are.same(
 			{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
-			Texts(wow.env.GameTooltip.lines)
+			TooltipTexts(wow.env.GameTooltip)
 		)
 	end)
 
@@ -826,7 +800,7 @@ describe("Shaman totem spell descriptions", function()
 			}, "GetTraitEntry", { 1001, 2 })
 			assert.are.same(
 				{ "Tótem Marea de maná", tideR1, "Siguiente rango:", tideR2 },
-				Texts(wow.env.GameTooltip.lines)
+				TooltipTexts(wow.env.GameTooltip)
 			)
 		end)
 
@@ -872,14 +846,6 @@ end)
 describe("On a client whose language isn't bundled (ruRU)", function()
 	local wow, preCall
 
-	local function Texts(lines)
-		local texts = {}
-		for _, line in ipairs(lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
-	end
-
 	before_each(function()
 		local _
 		wow, _, preCall = Setup(nil, "ruRU")
@@ -892,7 +858,7 @@ describe("On a client whose language isn't bundled (ruRU)", function()
 		assert.is_true(consumed)
 		assert.are.same(
 			{ "+10 урон от заклинаний", "+30 магическое лечение" },
-			Texts(lines)
+			LineTexts(lines)
 		)
 	end)
 
@@ -907,11 +873,11 @@ describe("On a client whose language isn't bundled (ruRU)", function()
 		local data = { hyperlink = "item:nudillos", lines = lines }
 		assert.are.same(
 			{ "+6 к силе атаки" },
-			Texts(select(2, ProcessLine(wow, preCall, lines[1].leftText, data)))
+			LineTexts(select(2, ProcessLine(wow, preCall, lines[1].leftText, data)))
 		)
 		assert.are.same(
 			{ "+6 сила атаки в бою с животными" },
-			Texts(select(2, ProcessLine(wow, preCall, lines[2].leftText, data)))
+			LineTexts(select(2, ProcessLine(wow, preCall, lines[2].leftText, data)))
 		)
 	end)
 
@@ -921,30 +887,19 @@ describe("On a client whose language isn't bundled (ruRU)", function()
 			.. "места. По истечении 10 секунд персонаж насыщается, и его сила атаки увеличивается на 10 на 15 мин. "
 			.. "Кроме того, количество опыта, получаемого за убийство противников, увеличивается на 5%."
 
-		local function ProcessUseLine(text)
-			local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:food" })
-			local consumed = wow.preCalls[2].handler(tooltip, {
-				leftText = text,
-				leftColor = fakes.Color(0, 1, 0),
-				type = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse,
-				spellID = 1249506,
-			})
-			return consumed, Texts(tooltip.lines)
-		end
-
 		it("drops the shared cooldown, written without a plural escape, and uses the client's words", function()
-			local consumed, texts = ProcessUseLine(SNAPPER .. " (Восстановление: 1 с.)")
+			local consumed, lines = ProcessUse(wow, SNAPPER .. " (Восстановление: 1 с.)", 1249506)
 			assert.is_true(consumed)
 			-- The client has no words of its own for the experience from kills: Blizzard's English names it
 			assert.are.same({
 				"+530 здоровье (24 сек)",
 				"+10 к силе атаки (сытость, 15 мин)",
 				"+5% experience gained from kills",
-			}, texts)
+			}, LineTexts(lines))
 		end)
 
 		it("keeps a line whose cooldown is a minute", function()
-			assert.is_false((ProcessUseLine(SNAPPER .. " (Восстановление: 1 мин.)")))
+			assert.is_false((ProcessUse(wow, SNAPPER .. " (Восстановление: 1 мин.)", 1249506)))
 		end)
 	end)
 end)
@@ -959,11 +914,7 @@ describe("Tooltips other addons fill", function()
 			hyperlink = "item:cosedora",
 			lines = { { leftText = COSEDORA_LINE } },
 		})
-		local texts = {}
-		for _, line in ipairs(tooltip.lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
+		return TooltipTexts(tooltip)
 	end
 
 	local function NewTooltip(name)
@@ -1067,14 +1018,6 @@ describe("Tooltip refresh on modifier changes", function()
 	describe("in another addon's own tooltip", function()
 		local button, ownTooltip, compareTooltip
 
-		local function Texts(tooltip)
-			local texts = {}
-			for _, line in ipairs(tooltip.lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
-		end
-
 		local function ShowCosedora(tooltip, owner)
 			fakes.ShowItem(wow, tooltip, owner, "ANCHOR_RIGHT", {
 				hyperlink = "item:cosedora",
@@ -1107,7 +1050,7 @@ describe("Tooltip refresh on modifier changes", function()
 			fakes.Fire(button, "OnEnter")
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ COSEDORA_LINE, "Probabilidad de botín: 5%" }, Texts(ownTooltip))
+			assert.are.same({ COSEDORA_LINE, "Probabilidad de botín: 5%" }, TooltipTexts(ownTooltip))
 			assert.are.equal(2, button.enterCount)
 		end)
 
@@ -1116,7 +1059,7 @@ describe("Tooltip refresh on modifier changes", function()
 			fakes.Fire(button, "OnEnter")
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ COSEDORA_LINE }, Texts(compareTooltip))
+			assert.are.same({ COSEDORA_LINE }, TooltipTexts(compareTooltip))
 			assert.are.equal(2, button.enterCount)
 		end)
 	end)
@@ -1127,14 +1070,6 @@ describe("Tooltip refresh on modifier changes", function()
 		local TITANS_LINE = "Usar: Aumenta la salud máxima 1200 p. durante 2 h. Solo puedes beneficiarte del efecto "
 			.. "de un frasco cada vez. Este efecto persiste en la muerte."
 		local button
-
-		local function Texts(tooltip)
-			local texts = {}
-			for _, line in ipairs(tooltip.lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
-		end
 
 		local function ShowRecipe(tooltip, owner)
 			fakes.ShowItem(wow, tooltip, owner, "ANCHOR_RIGHT", {
@@ -1162,13 +1097,19 @@ describe("Tooltip refresh on modifier changes", function()
 
 		it("switches GameTooltip at once, from its data", function()
 			RecipeButton(wow.env.GameTooltip)
-			assert.are.same({ "Alquimia: Frasco de los titanes", "+1200 salud (2 h)" }, Texts(wow.env.GameTooltip))
+			assert.are.same(
+				{ "Alquimia: Frasco de los titanes", "+1200 salud (2 h)" },
+				TooltipTexts(wow.env.GameTooltip)
+			)
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ "Alquimia: Frasco de los titanes", TITANS_LINE }, Texts(wow.env.GameTooltip))
+			assert.are.same({ "Alquimia: Frasco de los titanes", TITANS_LINE }, TooltipTexts(wow.env.GameTooltip))
 			wow.keysDown.CTRL = nil
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
-			assert.are.same({ "Alquimia: Frasco de los titanes", "+1200 salud (2 h)" }, Texts(wow.env.GameTooltip))
+			assert.are.same(
+				{ "Alquimia: Frasco de los titanes", "+1200 salud (2 h)" },
+				TooltipTexts(wow.env.GameTooltip)
+			)
 		end)
 
 		it("switches the addon's own tooltip at once, through its owner", function()
@@ -1176,7 +1117,7 @@ describe("Tooltip refresh on modifier changes", function()
 			RecipeButton(ownTooltip)
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ "Alquimia: Frasco de los titanes", TITANS_LINE }, Texts(ownTooltip))
+			assert.are.same({ "Alquimia: Frasco de los titanes", TITANS_LINE }, TooltipTexts(ownTooltip))
 		end)
 
 		it("leaves a spell tooltip without such lines alone, even one that showed them before", function()
@@ -1202,14 +1143,6 @@ describe("Tooltip refresh on modifier changes", function()
 		local TIDE_R2 = "Invoca un Tótem Marea de maná con 5 p. de salud a los pies del taumaturgo durante 12 s que "
 			.. "restaura 133 p. de maná cada 3 s a los miembros del grupo en un radio de 30 m."
 
-		local function Texts(tooltip)
-			local texts = {}
-			for _, line in ipairs(tooltip.lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
-		end
-
 		local function SpellLine(text)
 			return { leftText = text, type = wow.env.Enum.TooltipDataLineType.SpellDescription }
 		end
@@ -1221,18 +1154,18 @@ describe("Tooltip refresh on modifier changes", function()
 			})
 			assert.are.same(
 				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
-				Texts(wow.env.GameTooltip)
+				TooltipTexts(wow.env.GameTooltip)
 			)
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.GameTooltip))
+			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, TooltipTexts(wow.env.GameTooltip))
 
 			wow.keysDown.CTRL = nil
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
 			assert.are.same(
 				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
-				Texts(wow.env.GameTooltip)
+				TooltipTexts(wow.env.GameTooltip)
 			)
 		end)
 
@@ -1256,7 +1189,7 @@ describe("Tooltip refresh on modifier changes", function()
 			}, "GetTotem", { 2 })
 			assert.are.same(
 				{ "Tótem Piel de piedra", "-30 daño físico", "5 p. de salud", "Grupo", "30 m", "5 min" },
-				Texts(wow.env.GameTooltip)
+				TooltipTexts(wow.env.GameTooltip)
 			)
 
 			wow.keysDown.CTRL = true
@@ -1271,12 +1204,12 @@ describe("Tooltip refresh on modifier changes", function()
 			})
 			assert.are.same(
 				{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
-				Texts(wow.env.ItemRefTooltip)
+				TooltipTexts(wow.env.ItemRefTooltip)
 			)
 
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, Texts(wow.env.ItemRefTooltip))
+			assert.are.same({ "Tótem Fuerza de la tierra", STR_ES }, TooltipTexts(wow.env.ItemRefTooltip))
 		end)
 
 		it("leaves a talent tooltip alone without touching its owner", function()
@@ -1303,21 +1236,13 @@ describe("Tooltip refresh on modifier changes", function()
 			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
 			assert.are.same(
 				{ "Tótem Marea de maná", TIDE_R1, "Siguiente rango:", TIDE_R2 },
-				Texts(wow.env.GameTooltip)
+				TooltipTexts(wow.env.GameTooltip)
 			)
 		end)
 	end)
 
 	describe("with lines another addon added after the item's data", function()
 		local button
-
-		local function Texts()
-			local texts = {}
-			for _, line in ipairs(wow.env.GameTooltip.lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
-		end
 
 		-- Like AtlasLoot's item buttons: OnEnter fills GameTooltip, then adds a line of its own
 		before_each(function()
@@ -1338,13 +1263,13 @@ describe("Tooltip refresh on modifier changes", function()
 		it("rebuilds it through its owner, as when the mouse enters it again, keeping those lines", function()
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same({ COSEDORA_LINE, "Probabilidad de botín: 5%" }, Texts())
+			assert.are.same({ COSEDORA_LINE, "Probabilidad de botín: 5%" }, TooltipTexts(wow.env.GameTooltip))
 
 			wow.keysDown.CTRL = nil
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
 			assert.are.same(
 				{ "+10 daño con hechizos", "+30 sanación con hechizos", "Probabilidad de botín: 5%" },
-				Texts()
+				TooltipTexts(wow.env.GameTooltip)
 			)
 			assert.are.equal(3, button.enterCount)
 			assert.are.equal(0, wow.env.GameTooltip.refreshCount)
@@ -1387,14 +1312,6 @@ describe("Tooltip refresh on modifier changes", function()
 	describe("built only from the item's data", function()
 		local COMPACT = { "+10 daño con hechizos", "+30 sanación con hechizos" }
 
-		local function Texts()
-			local texts = {}
-			for _, line in ipairs(wow.env.GameTooltip.lines) do
-				table.insert(texts, line.text)
-			end
-			return texts
-		end
-
 		local function ShowCosedora()
 			fakes.ShowItem(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
 				hyperlink = "item:cosedora",
@@ -1404,13 +1321,13 @@ describe("Tooltip refresh on modifier changes", function()
 
 		-- Holds the chosen key, then releases it, checking the texts shown at each step
 		local function AssertSwitches(compact, original)
-			assert.are.same(compact, Texts())
+			assert.are.same(compact, TooltipTexts(wow.env.GameTooltip))
 			wow.keysDown.CTRL = true
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 1)
-			assert.are.same(original, Texts())
+			assert.are.same(original, TooltipTexts(wow.env.GameTooltip))
 			wow.keysDown.CTRL = nil
 			fakes.FireEvent(wow, "MODIFIER_STATE_CHANGED", "LCTRL", 0)
-			assert.are.same(compact, Texts())
+			assert.are.same(compact, TooltipTexts(wow.env.GameTooltip))
 		end
 
 		it("shows the original text while the key is held, and the compact lines again once released", function()

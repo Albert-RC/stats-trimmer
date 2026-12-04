@@ -38,9 +38,9 @@ local CONTEXTS = {
 	},
 }
 
--- GetFoodReplacement for a food spell's Use line, as { kind, text } lines
-local function Replace(text, spellID, locale, food)
-	local lines = ns.GetFoodReplacement(text, food or ns.FOODS[spellID], CONTEXTS[locale or "enUS"])
+-- Runs a replacement function on one Use line, returning { kind, text } lines
+local function ReplaceWith(GetReplacement, data, text, spellID, locale, entry)
+	local lines = GetReplacement(text, entry or data[spellID], CONTEXTS[locale or "enUS"])
 	if not lines then
 		return nil
 	end
@@ -49,6 +49,32 @@ local function Replace(text, spellID, locale, food)
 		table.insert(shown, { kind = line.kind, text = line.text })
 	end
 	return shown
+end
+
+local function Replace(text, spellID, locale, food)
+	return ReplaceWith(ns.GetFoodReplacement, ns.FOODS, text, spellID, locale, food)
+end
+
+local function ReplaceAlchemy(text, spellID, locale, entry)
+	return ReplaceWith(ns.GetAlchemyReplacement, ns.ALCHEMY, text, spellID, locale, entry)
+end
+
+local function ReplaceMisc(text, spellID, locale, entry)
+	return ReplaceWith(ns.GetMiscReplacement, ns.MISC, text, spellID, locale, entry)
+end
+
+local function Names(strings)
+	return ns.TrustedNames(function(key)
+		return strings[key]
+	end, fakes.FoldCase)
+end
+
+local function Texts(lines)
+	local texts = {}
+	for _, line in ipairs(lines) do
+		table.insert(texts, line.text)
+	end
+	return texts
 end
 
 -- An expected compact line
@@ -383,20 +409,6 @@ end)
 describe("food lines in the client's language", function()
 	local ES_STRINGS = fakes.LocaleStrings("esES")
 
-	local function Names(strings)
-		return ns.TrustedNames(function(key)
-			return strings[key]
-		end, fakes.FoldCase)
-	end
-
-	local function Texts(lines)
-		local texts = {}
-		for _, line in ipairs(lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
-	end
-
 	it("use Blizzard's names and words", function()
 		local lines = ns.GetFoodReplacement(SNAPPER_EN, ns.FOODS[1249506], CONTEXTS.enUS)
 		assert.are.same({
@@ -420,19 +432,6 @@ describe("food lines in the client's language", function()
 		)
 	end)
 end)
-
--- GetAlchemyReplacement for a potion's, elixir's or flask's Use line, as { kind, text } lines
-local function ReplaceAlchemy(text, spellID, locale, entry)
-	local lines = ns.GetAlchemyReplacement(text, entry or ns.ALCHEMY[spellID], CONTEXTS[locale or "enUS"])
-	if not lines then
-		return nil
-	end
-	local shown = {}
-	for _, line in ipairs(lines) do
-		table.insert(shown, { kind = line.kind, text = line.text })
-	end
-	return shown
-end
 
 -- Flask of the Titans, as the client showed it in an Alchemy recipe; the esES line is its description with its
 -- numbers filled in
@@ -503,13 +502,12 @@ describe("potions, elixirs and flasks", function()
 		assert.are.same({ L("alchemySpellResistance", "+25 spell resistance (3 min)") }, ReplaceAlchemy(text, 2380))
 	end)
 
-	it("drops the 3 seconds elixirs and flasks share", function()
+	it("drops the 3 seconds elixirs and flasks share, with or without its plural escape", function()
+		local expected = { L("alchemyHealth", "+1200 health (2 hrs)") }
+		assert.are.same(expected, ReplaceAlchemy(TITANS_EN .. " (3 |4Sec:Sec; Cooldown)", 17626))
+		assert.are.same(expected, ReplaceAlchemy(TITANS_EN .. " (3 Sec Cooldown)", 17626))
 		assert.are.same(
-			{ L("alchemyHealth", "+1200 health (2 hrs)") },
-			ReplaceAlchemy(TITANS_EN .. " (3 |4Sec:Sec; Cooldown)", 17626)
-		)
-		assert.are.same(
-			{ L("alchemyHealth", "+1200 health (2 hrs)") },
+			expected,
 			ReplaceAlchemy(TITANS_ES .. " (3 |4s:s; de tiempo de reutilización).", 17626, "esES")
 		)
 	end)
@@ -535,10 +533,11 @@ describe("potion, elixir and flask lines that keep their text", function()
 		assert.is_nil(ReplaceAlchemy(FRENZY_EN .. " (5 |4Min:Min; Cooldown)", 1251940))
 	end)
 
-	it("when the client's text for minutes is unknown, so no cooldown in minutes is known to be shared", function()
-		local context = setmetatable({ minutesFormat = false }, { __index = CONTEXTS.enUS })
-		local text = FRENZY_EN .. " (2 |4Min:Min; Cooldown)"
-		assert.is_nil(ns.GetAlchemyReplacement(text, ns.ALCHEMY[1251940], context))
+	it("when the client's text for minutes or seconds is unknown, so no shared cooldown is recognized", function()
+		local noMinutes = setmetatable({ minutesFormat = false }, { __index = CONTEXTS.enUS })
+		assert.is_nil(ns.GetAlchemyReplacement(FRENZY_EN .. " (2 |4Min:Min; Cooldown)", ns.ALCHEMY[1251940], noMinutes))
+		local noSeconds = setmetatable({ secondsFormat = false }, { __index = CONTEXTS.enUS })
+		assert.is_nil(ns.GetAlchemyReplacement(TITANS_EN .. " (3 |4Sec:Sec; Cooldown)", ns.ALCHEMY[17626], noSeconds))
 	end)
 
 	it("when a line has a stat no rule knows", function()
@@ -673,20 +672,6 @@ describe("potion, elixir and flask data", function()
 end)
 
 describe("potion, elixir and flask lines in the client's language", function()
-	local function Names(strings)
-		return ns.TrustedNames(function(key)
-			return strings[key]
-		end, fakes.FoldCase)
-	end
-
-	local function Texts(lines)
-		local texts = {}
-		for _, line in ipairs(lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
-	end
-
 	it("use Blizzard's names and words for the duration, in the plural when it is", function()
 		local lines = ns.GetAlchemyReplacement(TITANS_EN, ns.ALCHEMY[17626], CONTEXTS.enUS)
 		assert.are.same({ "+1200 Salud (2 h)" }, Texts(ns.LocalizeLines(lines, Names(fakes.LocaleStrings("esES")))))
@@ -714,19 +699,6 @@ describe("potion, elixir and flask lines in the client's language", function()
 		)
 	end)
 end)
-
--- GetMiscReplacement for a scroll's or other consumable's Use line, as { kind, text } lines
-local function ReplaceMisc(text, spellID, locale)
-	local lines = ns.GetMiscReplacement(text, ns.MISC[spellID], CONTEXTS[locale or "enUS"])
-	if not lines then
-		return nil
-	end
-	local shown = {}
-	for _, line in ipairs(lines) do
-		table.insert(shown, { kind = line.kind, text = line.text })
-	end
-	return shown
-end
 
 -- Their spells' descriptions in enUS and esES with their numbers filled in. Scroll of Agility IV's esES one doesn't
 -- say "the target's".
@@ -782,6 +754,13 @@ describe("scrolls and other consumables", function()
 	it("keep their text when a number is missing or one too many", function()
 		assert.is_nil(ReplaceMisc("Use: Increases the target's Agility by 17.", 12174))
 		assert.is_nil(ReplaceMisc("Use: Increases the target's Agility by 17 for 30 min, 5 times.", 12174))
+	end)
+
+	it("keep their text when a cooldown is shown and the client's cooldown or seconds text is unknown", function()
+		assert.is_nil(ns.GetMiscReplacement(SCROLL_EN, ns.MISC[12174], { usePrefix = "Use:" }))
+		assert.is_nil(
+			ns.GetMiscReplacement(SCROLL_EN, ns.MISC[12174], { usePrefix = "Use:", cooldownFormat = "(%s Cooldown)" })
+		)
 	end)
 end)
 
@@ -855,20 +834,6 @@ describe("misc data", function()
 end)
 
 describe("scroll and other consumable lines in the client's language", function()
-	local function Names(strings)
-		return ns.TrustedNames(function(key)
-			return strings[key]
-		end, fakes.FoldCase)
-	end
-
-	local function Texts(lines)
-		local texts = {}
-		for _, line in ipairs(lines) do
-			table.insert(texts, line.text)
-		end
-		return texts
-	end
-
 	it("say that Rumsey Rum gets you drunk in Blizzard's words", function()
 		local lines = ns.GetMiscReplacement(RUM_EN, ns.MISC[20875], CONTEXTS.enUS)
 		assert.are.same(

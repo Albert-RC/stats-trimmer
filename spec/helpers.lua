@@ -15,15 +15,19 @@ function helpers.LoadAddon(addonName, files, env)
 	return ns
 end
 
--- Lua files listed in an addon's .toc, in load order
-function helpers.TocFiles(addonName)
+-- Lua files listed in an addon's .toc, in load order; when `stopAt` is set, stops after that file
+function helpers.TocFiles(addonName, stopAt)
 	local files = {}
 	for line in io.lines(("%s/%s.toc"):format(addonName, addonName)) do
 		local file = line:match("^%s*([%w_/]+%.lua)%s*$")
 		if file then
 			table.insert(files, file)
+			if file == stopAt then
+				return files
+			end
 		end
 	end
+	assert(not stopAt, ("%s not found in %s.toc"):format(tostring(stopAt), addonName))
 	return files
 end
 

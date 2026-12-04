@@ -64,18 +64,34 @@ function fakes.FireEvent(wow, event, ...)
 	end
 end
 
+local localeCache, clientCache = nil, {}
+
+local function CopyTable(source)
+	local copy = {}
+	for key, value in pairs(source) do
+		copy[key] = type(value) == "table" and CopyTable(value) or value
+	end
+	return copy
+end
+
 -- Blizzard's strings for a language, as the generated Locales.lua bundles them. For esES they match the
 -- client exactly (checked against an in-game dump), so the fake esES client uses them as its globals.
 function fakes.LocaleStrings(locale)
-	local ns = {}
-	assert(loadfile("StatsTrimmer/Locales.lua"))("StatsTrimmer", ns)
-	return ns.LOCALE_STRINGS[locale]
+	if not localeCache then
+		local ns = {}
+		assert(loadfile("StatsTrimmer/Locales.lua"))("StatsTrimmer", ns)
+		localeCache = ns.LOCALE_STRINGS
+	end
+	return localeCache[locale] and CopyTable(localeCache[locale])
 end
 
 -- The strings of a client whose language Stats Trimmer doesn't bundle, which scripts/update-locales.ps1 generates:
--- { strings, classNames, creatureTypes, wellFed }
+-- { strings, classNames, creatureTypes, wellFed, spellNames }
 function fakes.ClientStrings(locale)
-	return assert(loadfile("spec/fixtures/ClientStrings-" .. locale .. ".lua"))()
+	if not clientCache[locale] then
+		clientCache[locale] = assert(loadfile("spec/fixtures/ClientStrings-" .. locale .. ".lua"))()
+	end
+	return CopyTable(clientCache[locale])
 end
 
 -- A character in UTF-8, for codes under 0x800
@@ -556,40 +572,48 @@ fakes.ES_CLIENT_STRINGS = {
 	MINUTES_ABBR = "%d |4min:min;",
 }
 
--- A fresh fake world.
--- options.locale: "esES" (default), "enUS" or "ruRU", for the client's strings, creature type names, class names
--- and the Well Fed buff's name. The esES client has Blizzard's strings as globals (fakes.LocaleStrings and
--- fakes.ES_CLIENT_STRINGS), and so does the ruRU one, a client whose language isn't bundled
--- (fakes.ClientStrings). The enUS one has only the prefixes, which exercises the fallbacks.
-function fakes.NewWoW(options)
-	options = options or {}
-	local env = setmetatable({}, { __index = _G })
-	local wow = {
-		env = env,
-		frames = {},
-		items = {}, -- link -> GetItemStats result
-		guids = {}, -- guid -> link
-		totems = {}, -- slot -> { haveTotem, name, start, duration, icon, modRate, spellID }
-		keysDown = {}, -- "CTRL" / "ALT" / "SHIFT" -> true
-		secretTexts = {}, -- text -> true: issecretvalue reports it as a secret
-		cursor = { 0, 0 },
-		preCalls = {}, -- { lineType, handler }
-		postCalls = {}, -- { tooltipType, handler }: other addons' tooltip post-calls
-		executedScripts = {}, -- ExecuteFrameScript calls: { frame, scriptName }
-		categories = {}, -- Options categories
-		sounds = {},
-		colorPicker = { rgb = { 1, 1, 1 } },
-		radioMenus = {}, -- MenuUtil.CreateRadioMenu calls, in creation order
-		textMetrics = setmetatable({}, { __index = fakes.TEXT_METRICS }),
-	}
+-- Lua 5.1 standard globals available inside the WoW sandbox (no io, os, require, dofile, loadfile, debug)
+local SANDBOX_GLOBALS = {
+	"_VERSION",
+	"assert",
+	"error",
+	"getmetatable",
+	"ipairs",
+	"math",
+	"next",
+	"pairs",
+	"pcall",
+	"rawequal",
+	"rawget",
+	"rawset",
+	"select",
+	"setmetatable",
+	"string",
+	"table",
+	"tonumber",
+	"tostring",
+	"type",
+	"unpack",
+	"xpcall",
+}
 
-	local locale = options.locale or "esES"
-	local english, russian = locale == "enUS", locale == "ruRU"
-	local client = russian and fakes.ClientStrings("ruRU")
+local function NewSandboxEnv()
+	local env = {}
+	for _, name in ipairs(SANDBOX_GLOBALS) do
+		env[name] = _G[name]
+	end
 	-- Addon code reads client strings through _G, which must be this world
 	env._G = env
-	if locale == "esES" then
-		local esStrings = fakes.LocaleStrings("esES")
+	return env
+end
+
+-- Populates locale strings, spell names, creature types and class names for a fake client world
+local function SetupLocale(wow, locale)
+	local env = wow.env
+	local english, russian = locale == "enUS", locale == "ruRU"
+	local client = russian and fakes.ClientStrings("ruRU")
+	local esStrings = locale == "esES" and fakes.LocaleStrings("esES")
+	if esStrings then
 		for name, value in pairs(esStrings) do
 			env[name] = value
 		end
@@ -610,6 +634,9 @@ function fakes.NewWoW(options)
 		for name, value in pairs(client.strings) do
 			env[name] = value
 		end
+	else
+		env.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
+		env.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
 	end
 	env.GetLocale = function()
 		return locale
@@ -647,12 +674,8 @@ function fakes.NewWoW(options)
 	}
 	-- The specs only use letters for which lowercase and case folding agree
 	env.C_Intl = { FoldCase = fakes.FoldCase, ToLower = fakes.FoldCase }
-	if english then
-		env.ITEM_SPELL_TRIGGER_ONEQUIP = "Equip:"
-		env.ITEM_SPELL_TRIGGER_ONUSE = "Use:"
-	end
+
 	-- Spell names: wow.spellNames[spellID]. 19705 is Well Fed; the others are the Shaman totems in the preview accordion.
-	local esStrings = locale == "esES" and fakes.LocaleStrings("esES")
 	wow.spellNames = russian and client.spellNames
 		or english and {
 			[19705] = "Well Fed",
@@ -687,6 +710,7 @@ function fakes.NewWoW(options)
 			return wow.spellNames[spellID]
 		end,
 	}
+
 	local creatureTypes = russian and client.creatureTypes
 		or english and {
 			[1] = "Beast",
@@ -708,72 +732,11 @@ function fakes.NewWoW(options)
 			[7] = "Humanoide",
 			[9] = "Mecánico",
 		}
-
-	env.Enum = {
-		TooltipDataType = { Item = 0, Spell = 1, Unit = 2, Totem = 18 },
-		TooltipDataLineType = { None = 0, SpellDescription = 34, ItemSpellTriggerOnUse = 44 },
+	env.C_CreatureInfo = {
+		GetCreatureTypeInfo = function(id)
+			return creatureTypes[id] and { id = id, name = creatureTypes[id] }
+		end,
 	}
-	env.NORMAL_FONT_COLOR = fakes.Color(1, 0.82, 0)
-	env.SOUNDKIT = { IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, IG_CHARACTER_INFO_TAB = 841 }
-
-	-- Blizzard's helpers for PanelTabButtonTemplate tabs: the selected one is marked `selected`, and a tab is as
-	-- wide as its text and 20 of padding
-	env.PanelTemplates_SetNumTabs = function(frame, numTabs)
-		frame.numTabs = numTabs
-	end
-	env.PanelTemplates_SetTab = function(frame, id)
-		frame.selectedTab = id
-		for index, tab in ipairs(frame.Tabs) do
-			tab.selected = index == id
-		end
-	end
-	env.PanelTemplates_TabResize = function(tab)
-		tab.width = Length(tab.text) * wow.textMetrics.charWidth + 20
-	end
-	env.UISpecialFrames = {}
-	env.tinsert = table.insert
-
-	env.CreateFrame = function(frameType, name, parent, template)
-		return fakes.NewFrame(wow, frameType, name, parent, template)
-	end
-	-- A 1920×1080 screen with the UI scale off: the UI is 768 high
-	env.UIParent = fakes.NewFrame(wow, "Frame", "UIParent")
-	env.UIParent.width, env.UIParent.height = 1365, 768
-	env.WorldFrame = fakes.NewFrame(wow, "Frame", "WorldFrame")
-	env.Minimap = fakes.NewFrame(wow, "Frame", "Minimap", env.UIParent)
-	env.Minimap.width, env.Minimap.centerX, env.Minimap.centerY, env.Minimap.scale = 140, 500, 400, 1
-	-- Blizzard's item tooltips, whose global names Blizzard's secure code set
-	wow.secureGlobals = {}
-	for _, name in ipairs({
-		"GameTooltip",
-		"ItemRefTooltip",
-		"ShoppingTooltip1",
-		"ShoppingTooltip2",
-		"ItemRefShoppingTooltip1",
-		"ItemRefShoppingTooltip2",
-		"EmbeddedItemTooltip",
-	}) do
-		fakes.NewFrame(wow, "GameTooltip", name, env.UIParent)
-		wow.secureGlobals[name] = true
-	end
-	-- Only Blizzard's globals are secure, not those addon code set. The client also says so for unset names,
-	-- which the addon never asks about.
-	env.issecurevariable = function(name)
-		return wow.secureGlobals[name] == true
-	end
-	env.ExecuteFrameScript = function(frame, scriptName, ...)
-		table.insert(wow.executedScripts, { frame = frame, scriptName = scriptName })
-		fakes.Fire(frame, scriptName, ...)
-	end
-	-- Like the client: the hook runs after the method, which returns what it returned
-	env.hooksecurefunc = function(object, method, hook)
-		local original = object[method]
-		object[method] = function(...)
-			local results = { original(...) }
-			hook(...)
-			return unpack(results)
-		end
-	end
 
 	-- Forever's classes, in the game's order (CLASS_SORT_ORDER), with their names on this client
 	env.CLASS_SORT_ORDER = { "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROGUE", "MAGE", "WARLOCK", "HUNTER" }
@@ -809,7 +772,103 @@ function fakes.NewWoW(options)
 			return color and fakes.Color(unpack(color))
 		end,
 	}
+end
 
+-- Core Blizzard frames, tooltips and ColorPickerFrame
+local function SetupFrames(wow)
+	local env = wow.env
+	env.CreateFrame = function(frameType, name, parent, template)
+		return fakes.NewFrame(wow, frameType, name, parent, template)
+	end
+	-- A 1920×1080 screen with the UI scale off: the UI is 768 high
+	env.UIParent = fakes.NewFrame(wow, "Frame", "UIParent")
+	env.UIParent.width, env.UIParent.height = 1365, 768
+	env.WorldFrame = fakes.NewFrame(wow, "Frame", "WorldFrame")
+	env.Minimap = fakes.NewFrame(wow, "Frame", "Minimap", env.UIParent)
+	env.Minimap.width, env.Minimap.centerX, env.Minimap.centerY, env.Minimap.scale = 140, 500, 400, 1
+	-- Blizzard's item tooltips, whose global names Blizzard's secure code set
+	wow.secureGlobals = {}
+	for _, name in ipairs({
+		"GameTooltip",
+		"ItemRefTooltip",
+		"ShoppingTooltip1",
+		"ShoppingTooltip2",
+		"ItemRefShoppingTooltip1",
+		"ItemRefShoppingTooltip2",
+		"EmbeddedItemTooltip",
+	}) do
+		fakes.NewFrame(wow, "GameTooltip", name, env.UIParent)
+		wow.secureGlobals[name] = true
+	end
+	-- Like Blizzard's: setting it up selects the color, which runs swatchFunc, and so does any later color
+	-- change. It hides with its own OnHide, which addons can hook.
+	local colorPicker = fakes.NewFrame(wow, "Frame", "ColorPickerFrame", env.UIParent)
+	colorPicker.shown = false
+	colorPicker.height = 210
+	colorPicker.Content = {
+		ColorPicker = {
+			SetColorRGB = function(_, r, g, b)
+				wow.colorPicker.rgb = { r, g, b }
+				wow.colorPicker.info.swatchFunc()
+			end,
+		},
+	}
+	function colorPicker:SetupColorPickerAndShow(info)
+		wow.colorPicker.info = info
+		self.Content.ColorPicker:SetColorRGB(info.r, info.g, info.b)
+		self:Show()
+	end
+	function colorPicker.GetColorRGB()
+		return unpack(wow.colorPicker.rgb)
+	end
+	env.ColorPickerFrame = colorPicker
+end
+
+-- Game constants, tooltip/UI helpers, input and settings APIs
+local function SetupAPIs(wow)
+	local env = wow.env
+	env.Enum = {
+		TooltipDataType = { Item = 0, Spell = 1, Unit = 2, Totem = 18 },
+		TooltipDataLineType = { None = 0, SpellDescription = 34, ItemSpellTriggerOnUse = 44 },
+	}
+	env.NORMAL_FONT_COLOR = fakes.Color(1, 0.82, 0)
+	env.SOUNDKIT = { IG_CHARACTER_INFO_OPEN = 839, IG_CHARACTER_INFO_CLOSE = 840, IG_CHARACTER_INFO_TAB = 841 }
+
+	-- Blizzard's helpers for PanelTabButtonTemplate tabs: the selected one is marked `selected`, and a tab is as
+	-- wide as its text and 20 of padding
+	env.PanelTemplates_SetNumTabs = function(frame, numTabs)
+		frame.numTabs = numTabs
+	end
+	env.PanelTemplates_SetTab = function(frame, id)
+		frame.selectedTab = id
+		for index, tab in ipairs(frame.Tabs) do
+			tab.selected = index == id
+		end
+	end
+	env.PanelTemplates_TabResize = function(tab)
+		tab.width = Length(tab.text) * wow.textMetrics.charWidth + 20
+	end
+	env.UISpecialFrames = {}
+	env.tinsert = table.insert
+
+	-- Only Blizzard's globals are secure, not those addon code set. The client also says so for unset names,
+	-- which the addon never asks about.
+	env.issecurevariable = function(name)
+		return wow.secureGlobals[name] == true
+	end
+	env.ExecuteFrameScript = function(frame, scriptName, ...)
+		table.insert(wow.executedScripts, { frame = frame, scriptName = scriptName })
+		fakes.Fire(frame, scriptName, ...)
+	end
+	-- Like the client: the hook runs after the method, which returns what it returned
+	env.hooksecurefunc = function(object, method, hook)
+		local original = object[method]
+		object[method] = function(...)
+			local results = { original(...) }
+			hook(...)
+			return unpack(results)
+		end
+	end
 	env.TooltipDataProcessor = {
 		AddLinePreCall = function(lineType, handler)
 			table.insert(wow.preCalls, { lineType = lineType, handler = handler })
@@ -825,11 +884,6 @@ function fakes.NewWoW(options)
 		end,
 		GetItemLinkByGUID = function(guid)
 			return wow.guids[guid]
-		end,
-	}
-	env.C_CreatureInfo = {
-		GetCreatureTypeInfo = function(id)
-			return creatureTypes[id] and { id = id, name = creatureTypes[id] }
 		end,
 	}
 	env.issecretvalue = function(value)
@@ -863,29 +917,6 @@ function fakes.NewWoW(options)
 	env.PlaySound = function(soundKitID)
 		table.insert(wow.sounds, soundKitID)
 	end
-
-	-- Like Blizzard's: setting it up selects the color, which runs swatchFunc, and so does any later color
-	-- change. It hides with its own OnHide, which addons can hook.
-	local colorPicker = fakes.NewFrame(wow, "Frame", "ColorPickerFrame", env.UIParent)
-	colorPicker.shown = false
-	colorPicker.height = 210
-	colorPicker.Content = {
-		ColorPicker = {
-			SetColorRGB = function(_, r, g, b)
-				wow.colorPicker.rgb = { r, g, b }
-				wow.colorPicker.info.swatchFunc()
-			end,
-		},
-	}
-	function colorPicker:SetupColorPickerAndShow(info)
-		wow.colorPicker.info = info
-		self.Content.ColorPicker:SetColorRGB(info.r, info.g, info.b)
-		self:Show()
-	end
-	function colorPicker.GetColorRGB()
-		return unpack(wow.colorPicker.rgb)
-	end
-	env.ColorPickerFrame = colorPicker
 	env.MenuUtil = {
 		CreateRadioMenu = function(dropdown, isSelected, setSelected, ...)
 			table.insert(
@@ -904,7 +935,36 @@ function fakes.NewWoW(options)
 			category.isAddOn = true
 		end,
 	}
+end
 
+-- A fresh fake world.
+-- options.locale: "esES" (default), "enUS" or "ruRU", for the client's strings, creature type names, class names
+-- and the Well Fed buff's name. The esES client has Blizzard's strings as globals (fakes.LocaleStrings and
+-- fakes.ES_CLIENT_STRINGS), and so does the ruRU one, a client whose language isn't bundled
+-- (fakes.ClientStrings). The enUS one has only the prefixes, which exercises the fallbacks.
+function fakes.NewWoW(options)
+	options = options or {}
+	local wow = {
+		env = NewSandboxEnv(),
+		frames = {},
+		items = {}, -- link -> GetItemStats result
+		guids = {}, -- guid -> link
+		totems = {}, -- slot -> { haveTotem, name, start, duration, icon, modRate, spellID }
+		keysDown = {}, -- "CTRL" / "ALT" / "SHIFT" -> true
+		secretTexts = {}, -- text -> true: issecretvalue reports it as a secret
+		cursor = { 0, 0 },
+		preCalls = {}, -- { lineType, handler }
+		postCalls = {}, -- { tooltipType, handler }: other addons' tooltip post-calls
+		executedScripts = {}, -- ExecuteFrameScript calls: { frame, scriptName }
+		categories = {}, -- Options categories
+		sounds = {},
+		colorPicker = { rgb = { 1, 1, 1 } },
+		radioMenus = {}, -- MenuUtil.CreateRadioMenu calls, in creation order
+		textMetrics = setmetatable({}, { __index = fakes.TEXT_METRICS }),
+	}
+	SetupLocale(wow, options.locale or "esES")
+	SetupFrames(wow)
+	SetupAPIs(wow)
 	return wow
 end
 

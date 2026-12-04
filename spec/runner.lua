@@ -4,50 +4,70 @@
 -- Usage: luajit spec/runner.lua spec/a_spec.lua [spec/b_spec.lua ...]   (from the repo root)
 
 local passed, failures = 0, {}
-local blocks = {} -- open describe blocks: { name, hooks }
+local stack = {} -- open describe blocks while collecting: { name, hooks, items }
 
-local function TestPath(name)
-	local parts = {}
-	for _, block in ipairs(blocks) do
-		table.insert(parts, block.name)
+local function RunSuite(suite, prefix, inheritedHooks)
+	local path = prefix and (prefix .. " > " .. suite.name) or suite.name
+	local hooks = {}
+	for _, hook in ipairs(inheritedHooks) do
+		table.insert(hooks, hook)
 	end
-	table.insert(parts, name)
-	return table.concat(parts, " > ")
+	for _, hook in ipairs(suite.hooks) do
+		table.insert(hooks, hook)
+	end
+	for _, item in ipairs(suite.items) do
+		if item.kind == "suite" then
+			RunSuite(item, path, hooks)
+		else
+			local ok, err = xpcall(function()
+				for _, hook in ipairs(hooks) do
+					hook()
+				end
+				item.body()
+			end, debug.traceback)
+			if ok then
+				passed = passed + 1
+			else
+				table.insert(failures, { path = path .. " > " .. item.name, err = tostring(err) })
+			end
+		end
+	end
 end
 
 function describe(name, body)
-	table.insert(blocks, { name = name, hooks = {} })
+	local suite = { kind = "suite", name = name, hooks = {}, items = {} }
+	local parent = stack[#stack]
+	if parent then
+		table.insert(parent.items, suite)
+	end
+	table.insert(stack, suite)
 	body()
-	table.remove(blocks)
-end
-
-function before_each(hook)
-	table.insert(blocks[#blocks].hooks, hook)
-end
-
-function it(name, body)
-	local ok, err = pcall(function()
-		for _, block in ipairs(blocks) do
-			for _, hook in ipairs(block.hooks) do
-				hook()
-			end
-		end
-		body()
-	end)
-	if ok then
-		passed = passed + 1
-	else
-		table.insert(failures, { path = TestPath(name), err = tostring(err) })
+	table.remove(stack)
+	if not parent then
+		RunSuite(suite, nil, {})
 	end
 end
 
+function before_each(hook)
+	table.insert(stack[#stack].hooks, hook)
+end
+
+function it(name, body)
+	table.insert(stack[#stack].items, { kind = "test", name = name, body = body })
+end
+
 -- Readable form of a value, with table keys sorted so output is stable
-local function Format(value)
+local function Format(value, seen)
 	if type(value) == "string" then
 		return ("%q"):format(value)
 	elseif type(value) ~= "table" then
 		return tostring(value)
 	end
+	seen = seen or {}
+	if seen[value] then
+		return "<cycle>"
+	end
+	seen[value] = true
 	local keys = {}
 	for key in pairs(value) do
 		table.insert(keys, key)
@@ -57,14 +77,18 @@ local function Format(value)
 	end)
 	local parts = {}
 	for _, key in ipairs(keys) do
-		table.insert(parts, ("[%s] = %s"):format(Format(key), Format(value[key])))
+		table.insert(parts, ("[%s] = %s"):format(Format(key, seen), Format(value[key], seen)))
 	end
+	seen[value] = nil
 	return "{ " .. table.concat(parts, ", ") .. " }"
 end
 
 local function Same(a, b)
+	if a == b then
+		return true
+	end
 	if type(a) ~= "table" or type(b) ~= "table" then
-		return a == b
+		return false
 	end
 	for key, value in pairs(a) do
 		if not Same(value, b[key]) then
@@ -120,10 +144,15 @@ assert = setmetatable({
 
 for _, file in ipairs(arg) do
 	-- A file that fails inside a describe never closes its blocks; they must not wrap the next file's tests
-	blocks = {}
-	local ok, err = pcall(dofile, file)
+	stack = {}
+	local before = passed + #failures
+	local ok, err = xpcall(function()
+		dofile(file)
+	end, debug.traceback)
 	if not ok then
 		table.insert(failures, { path = file, err = "failed to load: " .. tostring(err) })
+	elseif passed + #failures == before then
+		table.insert(failures, { path = file, err = "file ran no tests" })
 	end
 end
 
