@@ -120,7 +120,7 @@ describe("Minimap button", function()
 		local tooltip = wow.env.GameTooltip
 		assert.are.equal(button, tooltip:GetOwner())
 		assert.are.equal("Stats Trimmer", tooltip.lines[1].text)
-		assert.are.equal("Click to open settings.", tooltip.lines[2].text)
+		assert.are.equal("Click to toggle settings.", tooltip.lines[2].text)
 		assert.is_true(tooltip:IsShown())
 
 		fakes.Fire(button, "OnLeave")

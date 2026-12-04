@@ -14,11 +14,11 @@ becomes
 
 Each line shows what the item adds, as in the game's own item comparison. The original "up to" is about how much of that bonus each spell gets, not the bonus itself.
 
-Food and drink get the same treatment: `+530 health (24 sec)`, `+10 attack power (well fed, 15 min)`. So do flasks, elixirs and potions: `+1200 health (2 hrs)`, `+25 agility (30 min)`.
+Food and drink get the same treatment: `+530 health (24 sec)`, `+10 attack power (well fed, 15 min)`. So do flasks, elixirs and potions (`+1200 health (2 hrs)`, `+25 agility (30 min)`), scrolls and other consumables (`+17 agility (30 min)`, `+10 stamina (15 min) and gets you drunk to boot!`), and Shaman buff totems (`+53 strength`, `5 health`, `Raid`, `30 yd`, `5 min`).
 
-- **Any client language.** Lines are recognized through the game's own item data, not English text. The compact lines use the game's own stat names, in your client's language or another one you pick in the addon.
-- **When in doubt, it leaves the line alone.** A line is only rewritten when exactly one of the item's stats can own it.
-- **Original text on demand.** Hold Ctrl (or Alt, or Shift) over an item to see the original lines.
+- **Any client language.** Lines are recognized through the game's own data, not English text. The compact lines use the game's own stat names, in your client's language or another one you pick in the addon.
+- **When in doubt, it leaves the line alone.** A line is only rewritten when the game's data identifies it unambiguously.
+- **Original text on demand.** Hold Ctrl (or Alt, or Shift) over an item or totem to see the original lines.
 - **Your colors.** A color for each kind of line, or one of the game's class colors, with a live preview.
 
 The full list of rewritten lines is in [docs/curseforge/StatsTrimmer.md](docs/curseforge/StatsTrimmer.md).
@@ -35,11 +35,11 @@ Click the minimap button, or go to **Options > AddOns > Stats Trimmer**:
 
 - **Show original text while holding:** Ctrl (default), Alt or Shift. Shift also compares items.
 - **Language:** your client's (default), or English, German, Spanish, Mexican Spanish, French, Italian or Portuguese. Russian, Korean and Chinese clients offer only English besides their own, since their fonts may lack accented letters. It changes at once, with no restart.
-- **Compact equip lines**, **Compact food and drink lines**, **Compact flask, elixir and potion lines:** on by default, one in each tab. Clear one to keep those lines in the game's own text.
+- **Compact equip lines**, **Compact food and drink lines**, **Compact flask, elixir and potion lines**, **Compact scroll and other consumable lines**, **Compact totem lines:** on by default, one in each tab. Clear one to keep those lines in the game's own text.
 - **Split spell power into spell damage and spell healing when both values are the same:** off by default. Spell power that adds damage and healing shows as one line, `+26 spell power`, like the game's item comparison; with this on, it shows as `+26 spell damage` and `+26 spell healing`.
-- **Tabs:** Combat, for items' lines and the spell power setting, Food & Drink, for food's lines, and Alchemy, for flasks', elixirs' and potions' lines.
-- **Colors:** a row for each kind of line, in collapsible Attack, Defense, Spells and Damage extra (spell schools) sections in Combat, and Attributes, Attack, Defense, Spells and Damage extra in Alchemy, each with a swatch and a Reset button, plus "Reset these colors" for the tab. The color picker offers the game's class colors.
-- **Preview:** a sample item, food or potion, that updates as you pick colors.
+- **Tabs:** Combat, for items' lines and the spell power setting; Food & Drink, for food's lines; Alchemy, for flasks', elixirs' and potions' lines; Miscellaneous, for scrolls and other consumables; and Totems, for Shaman buff totems.
+- **Colors:** a row for each kind of line, in collapsible Attack, Defense, Spells and Damage extra (spell schools) sections in Combat, and Attributes, Attack, Defense, Spells and Damage extra in Alchemy; Food & Drink, Miscellaneous and Totems show their rows in one list. Item and consumable lines start in equip green, while Totems start in Blizzard's spell yellow and also let you color Party and Raid separately. Each row has a swatch and a Reset button, plus "Reset these colors" for the tab. The color picker offers the game's class colors.
+- **Preview:** a sample item, food, potion, consumable, or collapsible Earth/Fire/Water/Air totem cards, updating as you pick colors.
 
 ## Reporting a problem
 

@@ -20,10 +20,10 @@ Each line shows what the item adds, as in the game's own item comparison. The or
 - **Compact food and drink lines:** what a food restores and how long it takes, its Well Fed buff, and the experience bonus.
 - **Compact flask, elixir and potion lines:** what each one adds and how long it lasts.
 - **Compact scroll and other consumable lines:** stat scrolls, the Blasted Lands' R.O.I.D.S. and the like, and Rumsey Rum, which still says it gets you drunk.
-- **Compact Shaman buff totem tooltips:** benefit, target (Party/Raid), range and duration on separate lines, with talent and Spell Power bonuses preserved.
+- **Compact Shaman buff totem tooltips:** benefit, totem health, target (Party/Raid), range and duration on separate lines, with talent and Spell Power bonuses preserved.
 - **Any client language.** Lines are recognized through the game's own data, not English text. The compact lines use the game's own stat names, in your client's language or another one you pick.
-- **Original text on demand.** Hold **Ctrl** over an item to see the original lines. You can switch the key to Alt or Shift.
-- **Your colors.** Pick a color for each kind of line, or one of the game's class colors, and see it live in a preview tooltip. Everything starts in the usual equip green, so nothing changes until you want it to.
+- **Original text on demand.** Hold **Ctrl** over an item or totem to see the original lines. You can switch the key to Alt or Shift.
+- **Your colors.** Pick a color for each kind of line, or one of the game's class colors, and see it live in a preview tooltip. Item and consumable lines start in the usual equip green, and totems start in Blizzard's spell yellow, so nothing changes until you want it to.
 - **Minimap button** that you can drag around the minimap. MinimapButtonButton collects it automatically.
 - **Lightweight.** No libraries and nothing to set up.
 
@@ -54,6 +54,11 @@ And for flasks, elixirs and potions:
 - Primary stats, health, mana, armor, spell resistance, attack power, crit, spell damage, a spell school's damage, healing, and health and mana every 5 seconds
 - The cooldown every elixir and flask (3 seconds) or every potion (2 minutes) shares is left out.
 - Healing and mana potions, bandages, and anything whose text says something else (invisibility, water breathing, the Natural flasks' bonus in Hyjal's zones, rage) keep it as it is.
+
+And for scrolls and other consumables:
+
+- Stat scrolls (`+17 agility (30 min)`), the Blasted Lands' consumables (`+25 strength (60 min)`), and Rumsey Rum / Gordok Green Grog (`+10 stamina (15 min) and gets you drunk to boot!`, in the game's own words)
+- The 1 second cooldown scrolls share is left out; any other cooldown keeps the original text.
 
 And for Shaman totems:
 
@@ -103,4 +108,4 @@ Made for **WoW: Forever**. Other game versions are not supported.
 - Item tooltips that other addons show, such as AtlasLoot's or DungeonJournal's, get the compact lines too.
 - Holding Ctrl keeps the lines other addons add to a tooltip, such as AtlasLoot's drop rate.
 - Addons that read an item's text through a hidden tooltip get the original text, which is what they expect.
-- Text that another addon writes on its own isn't rewritten, only the game's item tooltips are. For example, GearQuest's window shows item texts it stores itself.
+- Text that another addon writes on its own isn't rewritten, only the game's item and spell tooltips are. For example, GearQuest's window shows item texts it stores itself.

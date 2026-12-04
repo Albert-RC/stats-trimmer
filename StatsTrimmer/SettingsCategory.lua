@@ -10,7 +10,9 @@ function ns.RegisterSettingsCategory()
 
 	local description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 	description:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-	description:SetText("Compact stat lines in item tooltips. Colors and keys are set in the Stats Trimmer window.")
+	description:SetText(
+		"Compact stat lines in item and totem tooltips. Colors and keys are set in the Stats Trimmer window."
+	)
 
 	local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 	open:SetSize(200, 24)
