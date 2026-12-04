@@ -1,4 +1,4 @@
-# Generates StatsTrimmer/FoodData.lua, StatsTrimmer/AlchemyData.lua and StatsTrimmer/MiscData.lua: what the Use line
+﻿# Generates StatsTrimmer/FoodData.lua, StatsTrimmer/AlchemyData.lua and StatsTrimmer/MiscData.lua: what the Use line
 # of each food and drink, of each potion, elixir and flask, and of each scroll and other consumable shows, taken from
 # Forever's item and spell tables on wago.tools. Run it again when the client build changes.
 # Usage: ./scripts/update-consumables.ps1 [-Build 1.60.1.70938] [-From <folder>] [-FoodOutput <file>]
@@ -20,7 +20,7 @@
 #    -MiscOutput, MiscData.lua, by default) and writes them all. Nothing is written when a result is empty, or lacks
 #    spells its file had, unless -AcceptRemovals says that is expected.
 param(
-	[string]$Build = "1.60.1.70938",
+	[string]$Build,
 	[string]$From,
 	[string]$FoodOutput = (Join-Path (Split-Path -Parent $PSScriptRoot) "StatsTrimmer/FoodData.lua"),
 	[string]$AlchemyOutput = (Join-Path (Split-Path -Parent $PSScriptRoot) "StatsTrimmer/AlchemyData.lua"),
@@ -31,6 +31,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "GeneratorCommon.ps1")
+if (-not $Build) {
+	$Build = $DefaultBuild
+}
 
 # The tables the script reads, with the columns it reads from each
 $tableColumns = [ordered]@{

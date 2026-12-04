@@ -6,6 +6,11 @@
 # Usage: ./scripts/coverage.ps1 [-Minimum 95] [-LuaCov <path to LuaCov's src folder>]
 param([double]$Minimum = 95, [string]$LuaCov = (Join-Path $env:LOCALAPPDATA "Programs\luacov"))
 
+$ErrorActionPreference = "Stop"
+if (-not (Get-Command luajit -ErrorAction SilentlyContinue)) {
+	throw "luajit isn't on PATH: install LuaJIT 2.1 (see docs/DEVELOPMENT.md)"
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $luacov = $LuaCov -replace '\\', '/'
 $setPath = "package.path='$luacov/?.lua;'..package.path"
@@ -30,6 +35,9 @@ try {
 		exit $LASTEXITCODE
 	}
 	luajit -e $setPath "$luacov/bin/luacov"
+	if ($LASTEXITCODE -ne 0) {
+		exit $LASTEXITCODE
+	}
 
 	# The report ends with a Summary table: "<file> <hits> <missed> <coverage>%" rows and a Total row
 	$summary = ((Get-Content luacov.report.out -Raw) -split '(?m)^Summary\s*$')[-1]

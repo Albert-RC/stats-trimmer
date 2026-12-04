@@ -15,7 +15,7 @@
 # Since build 1.60.1.70374, wago.tools gives the English texts for itIT: its texts come from 1.60.1.70338, the
 # last build with Italian ones, through -LocaleBuilds.
 param(
-	[string]$Build = "1.60.1.70938",
+	[string]$Build,
 	[hashtable]$LocaleBuilds = @{ itIT = "1.60.1.70338" },
 	[string]$From,
 	[string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) "StatsTrimmer/Locales.lua"),
@@ -27,6 +27,9 @@ param(
 $ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "GeneratorCommon.ps1")
+if (-not $Build) {
+	$Build = $DefaultBuild
+}
 
 # Languages with the Latin alphabet, which every client's font can show. Other clients get their own
 # language from the game itself.
@@ -208,9 +211,16 @@ try {
 		if ($statCount -lt $MinimumStatNames -or $missing.Count -gt 0) {
 			throw "$locale looks incomplete: $statCount stat names, missing $($missing -join ', ')"
 		}
-		# A language whose every text is the English one isn't that language: wago.tools gave English instead
-		$english = $stringsByLocale["enUS"]
-		if ($english -and $locale -ne "enUS") {
+		Write-Output ("{0}: {1} stat names" -f $locale, $statCount)
+		$stringsByLocale[$locale] = $strings
+	}
+
+	# A language whose every text is the English one isn't that language: wago.tools gave English instead.
+	# Checked after every locale is loaded so this doesn't depend on enUS coming first in $locales.
+	$english = $stringsByLocale["enUS"]
+	foreach ($locale in $locales) {
+		if ($locale -ne "enUS") {
+			$strings = $stringsByLocale[$locale]
 			$own = @($strings.Keys | Where-Object { $strings[$_] -cne $english[$_] })
 			if ($own.Count -eq 0) {
 				$source = if ($From) { $From } else { "build $(Get-TableBuild $tables $locale)" }
@@ -218,8 +228,6 @@ try {
 					"-LocaleBuilds @{ $locale = '<build>' }")
 			}
 		}
-		Write-Output ("{0}: {1} stat names" -f $locale, $statCount)
-		$stringsByLocale[$locale] = $strings
 	}
 
 	# esES uses Blizzard's esMX HP_TEMPLATE ("%d p. de salud") instead of esES's "%d salud"

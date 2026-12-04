@@ -106,11 +106,13 @@ try {
 	Test-Case "update-locales.ps1 writes the fixtures' languages and the ruRU client's strings" {
 		Assert-Written (Invoke-Generator "update-locales.ps1" (With $localeParameters @{ From = "spec/fixtures/locales" }))
 	}
-	# What they wrote
-	$env:STATS_TRIMMER_GENERATED = $work
-	luajit spec/runner.lua spec/generators/consumables_spec.lua spec/generators/totems_spec.lua spec/generators/locales_spec.lua
-	if ($LASTEXITCODE -ne 0) {
-		$failures++
+	# What they wrote, only when every generator above succeeded
+	if ($failures -eq 0) {
+		$env:STATS_TRIMMER_GENERATED = $work
+		luajit spec/runner.lua spec/generators/consumables_spec.lua spec/generators/totems_spec.lua spec/generators/locales_spec.lua
+		if ($LASTEXITCODE -ne 0) {
+			$failures++
+		}
 	}
 
 	Test-Case "update-consumables.ps1 refuses a table without a column it reads" {

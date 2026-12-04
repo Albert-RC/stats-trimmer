@@ -23,22 +23,45 @@ tag_commit() {
 	git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | awk '{ print $1 }' | tail -n 1
 }
 
-# The release: none, draft or published
+# The release: none, draft or published. Stops on errors other than "release not found", so auth, network or
+# rate-limit failures aren't mistaken for a missing release.
 release_state() {
-	gh release view "$tag" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2> /dev/null ||
+	local out err status=0
+	err=$(mktemp)
+	out=$(gh release view "$tag" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2> "$err") || status=$?
+	if [ "$status" -eq 0 ]; then
+		rm -f "$err"
+		printf '%s\n' "$out"
+		return 0
+	fi
+	if grep -qi "release not found" "$err"; then
+		rm -f "$err"
 		echo none
+		return 0
+	fi
+	cat "$err" >&2
+	rm -f "$err"
+	return "$status"
+}
+
+# Asset names in the release, one per line. Runs outside an `if` condition so gh failures abort immediately.
+release_assets() {
+	gh release view "$tag" --json assets --jq '.assets[].name'
 }
 
 has_zip() {
-	gh release view "$tag" --json assets --jq '.assets[].name' | grep -qxF "$asset"
+	printf '%s\n' "$1" | grep -qxF "$asset"
 }
 
 commit=$(tag_commit)
 state=$(release_state)
 
-if [ "$state" = published ] && has_zip; then
-	echo "$tag is already released. Bump ## Version in StatsTrimmer.toc to publish a new release." >> "$summary"
-	exit 0
+if [ "$state" = published ]; then
+	assets=$(release_assets)
+	if has_zip "$assets"; then
+		echo "$tag is already released. Bump ## Version in StatsTrimmer.toc to publish a new release." >> "$summary"
+		exit 0
+	fi
 fi
 if [ -n "$commit" ] && [ "$commit" != "$GITHUB_SHA" ]; then
 	message="$tag's tag is on $commit, not $GITHUB_SHA, and its release is incomplete ($state): complete it by hand."
@@ -63,10 +86,12 @@ if [ "$state" = none ]; then
 	fi
 	state=draft
 fi
-if ! has_zip; then
+assets=$(release_assets)
+if ! has_zip "$assets"; then
 	gh release upload "$tag" "$zip" --clobber
+	assets=$(release_assets)
 fi
-if ! has_zip; then
+if ! has_zip "$assets"; then
 	echo "$asset isn't in $tag's release after uploading it." | tee -a "$summary" >&2
 	exit 1
 fi
