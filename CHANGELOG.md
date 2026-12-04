@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.8.0 (2026-12-04)
 
 - Shaman buff totem tooltips get compact lines too, covering all 12 buff totem families (46 spells on build 1.60.1.70938, including Forever's Mana Tide Totem Rank 4) across SpellBook, ActionBar, Totem Bar, Trainer, chat links and active totems: Strength of Earth (`+53 strength`), Stoneskin (`-30 physical damage`), Fire/Frost/Nature Resistance (`+60 fire resistance`), Flametongue (`+17-55 fire damage`), Healing Stream (`+27.5 HP5`), Mana Spring (`+25 MP5`), Mana Tide (`+483.3 MP5`), Grace of Air (`+89 agility`), Windwall (`-64 ranged damage`) and Windfury (`20%: +1 extra attacks` and `+246 melee attack power`). Each detail sits on its own line: benefit, totem health (`5 health`, `5 p. de salud` on Spanish clients), target (`Party` or `Raid`), range (`30 yd`) and duration (`5 min`, `12 sec`). Talent, set bonus and Spell Power scaling are preserved, and offensive, utility and talent-tree totems keep their original text.
 - The settings window has a fifth tab, Totems, with its own checkbox ("Compact totem lines"), 13 color rows (defaulting to Blizzard's spell yellow, including Party and Raid separately while health, range and duration keep the default yellow) and a scrollable preview with collapsible Earth, Fire, Water and Air totem cards.
