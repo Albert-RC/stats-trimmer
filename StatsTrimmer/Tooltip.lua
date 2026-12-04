@@ -130,17 +130,18 @@ local function CanReplace(tooltip, text, prefix, tabKey)
 end
 
 -- Adds the compact lines in the chosen language. Each line uses the color the user picked for its kind; the
--- original line color is the fallback.
+-- original line color is the fallback. Wrap stays off (do not forward lineData.wrapText, which Blizzard sets on
+-- verbose paragraphs): compact lines widen the tooltip to fit on one line instead of wrapping.
 local function AddCompactLines(tooltip, lineData, lines)
 	local colors = ns.db and ns.db.colors or {}
 	local fallback = lineData.leftColor or NORMAL_FONT_COLOR
 	for _, line in ipairs(ns.InLanguage(lines)) do
 		local color = colors[line.kind]
 		if color then
-			tooltip:AddLine(line.text, color.r, color.g, color.b, lineData.wrapText)
+			tooltip:AddLine(line.text, color.r, color.g, color.b)
 		else
 			local r, g, b = fallback:GetRGB()
-			tooltip:AddLine(line.text, r, g, b, lineData.wrapText)
+			tooltip:AddLine(line.text, r, g, b)
 		end
 	end
 end
