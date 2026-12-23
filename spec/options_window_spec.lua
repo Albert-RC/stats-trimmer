@@ -134,6 +134,14 @@ describe("Settings window", function()
 	end
 
 	-- The checkboxes above the panels, identified by their role
+	local function MinimapCheckbox()
+		for _, box in ipairs(fakes.FindFrames(wow, { template = "UICheckButtonTemplate" })) do
+			if box.Text.text == "Show minimap button" then
+				return box
+			end
+		end
+	end
+
 	local function SplitCheckbox()
 		for _, box in ipairs(fakes.FindFrames(wow, { template = "UICheckButtonTemplate" })) do
 			if box.Text.text and box.Text.text:find("Split spell power") then
@@ -143,9 +151,9 @@ describe("Settings window", function()
 	end
 
 	local function CompactCheckbox()
-		local split = SplitCheckbox()
+		local minimap, split = MinimapCheckbox(), SplitCheckbox()
 		for _, box in ipairs(fakes.FindFrames(wow, { template = "UICheckButtonTemplate" })) do
-			if box ~= split then
+			if box ~= minimap and box ~= split then
 				return box
 			end
 		end
@@ -833,7 +841,7 @@ describe("Settings window", function()
 				wow.colorPicker.rgb = { 1, 0, 0 }
 				wow.colorPicker.info.swatchFunc()
 				local red = { r = 1, g = 0, b = 0 }
-				assert.are.same(red, ns.db.colors.frostDamage)
+				assert.are.same(red, ns.charDb.colors.frostDamage)
 				assert.are.same(red, Swatch("frostDamage").color)
 				assert.are.same(red, PreviewColor("frostDamage"))
 				assert.are.equal(foodLines, wow.env.StatsTrimmerFoodPreviewTooltip.lines)
@@ -848,7 +856,7 @@ describe("Settings window", function()
 				wow.colorPicker.info.swatchFunc()
 				wow.env.StatsTrimmerOptionsFrame:Hide()
 				wow.colorPicker.info.cancelFunc({ r = 0.2, g = 0.6, b = 1 })
-				assert.are.same({ r = 0.2, g = 0.6, b = 1 }, ns.db.colors.frostDamage)
+				assert.are.same({ r = 0.2, g = 0.6, b = 1 }, ns.charDb.colors.frostDamage)
 				assert.is_false(wow.env.StatsTrimmerPreviewTooltip:IsShown())
 			end
 		)
@@ -858,60 +866,85 @@ describe("Settings window", function()
 			wow.colorPicker.info.swatchFunc()
 			wow.colorPicker.info.cancelFunc({ r = 0.2, g = 0.6, b = 1 })
 			local previous = { r = 0.2, g = 0.6, b = 1 }
-			assert.are.same(previous, ns.db.colors.frostDamage)
+			assert.are.same(previous, ns.charDb.colors.frostDamage)
 			assert.are.same(previous, Swatch("frostDamage").color)
 			assert.are.same(previous, PreviewColor("frostDamage"))
+		end)
+
+		it("shows and edits only the active character's colors without touching other characters", function()
+			local orange = { r = 1, g = 0.49, b = 0.04 }
+			local blue = { r = 0.25, g = 0.78, b = 0.92 }
+			wow = fakes.NewWoW({ playerName = "Moonkin", realmName = "PvP" })
+			wow.env.StatsTrimmerDB = {
+				characters = {
+					["Moonkin - PvP"] = { colors = { spellPower = { r = 1, g = 0.49, b = 0.04 } } },
+					["Frosty - PvP"] = { colors = { spellPower = { r = 0.25, g = 0.78, b = 0.92 } } },
+				},
+			}
+			ns = helpers.StartStatsTrimmer(wow)
+			ns.ShowOptions()
+			assert.are.same(orange, Swatch("spellPower").color)
+			assert.are.same(orange, PreviewColor("spellPower"))
+
+			fakes.Fire(Swatch("spellPower"), "OnClick")
+			wow.colorPicker.rgb = { 0.8, 0.2, 0.5 }
+			wow.colorPicker.info.swatchFunc()
+			assert.are.same(
+				{ r = 0.8, g = 0.2, b = 0.5 },
+				wow.env.StatsTrimmerDB.characters["Moonkin - PvP"].colors.spellPower
+			)
+			assert.are.same(blue, wow.env.StatsTrimmerDB.characters["Frosty - PvP"].colors.spellPower)
 		end)
 	end)
 
 	describe("resetting colors", function()
 		before_each(function()
 			ns.ShowOptions()
-			ns.db.colors.spellDamage = { r = 1, g = 0, b = 0 }
+			ns.charDb.colors.spellDamage = { r = 1, g = 0, b = 0 }
 		end)
 
 		it("resets one kind to its default, leaving the others", function()
 			fakes.Fire(ResetButton("frostDamage"), "OnClick")
-			assert.are.same(GREEN, ns.db.colors.frostDamage)
+			assert.are.same(GREEN, ns.charDb.colors.frostDamage)
 			assert.are.same(GREEN, PreviewColor("frostDamage"))
-			assert.are.same({ r = 1, g = 0, b = 0 }, ns.db.colors.spellDamage)
+			assert.are.same({ r = 1, g = 0, b = 0 }, ns.charDb.colors.spellDamage)
 		end)
 
 		it("resets every kind of the shown tab only", function()
-			ns.db.colors.health = { r = 1, g = 0, b = 0 }
-			ns.db.colors.alchemyHealth = { r = 0, g = 0, b = 1 }
-			ns.db.colors.totemStrength = { r = 1, g = 0, b = 1 }
+			ns.charDb.colors.health = { r = 1, g = 0, b = 0 }
+			ns.charDb.colors.alchemyHealth = { r = 0, g = 0, b = 1 }
+			ns.charDb.colors.totemStrength = { r = 1, g = 0, b = 1 }
 			local resetShown = fakes.FindFrames(wow, { text = "Reset these colors" })[1]
 			fakes.Fire(resetShown, "OnClick")
 			for _, kind in ipairs(ns.COLOR_KINDS) do
 				if KindTab(kind) == "combat" then
-					assert.are.same(GREEN, ns.db.colors[kind.key])
+					assert.are.same(GREEN, ns.charDb.colors[kind.key])
 				end
 			end
-			assert.are.same({ r = 1, g = 0, b = 0 }, ns.db.colors.health)
-			assert.are.same({ r = 0, g = 0, b = 1 }, ns.db.colors.alchemyHealth)
-			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
+			assert.are.same({ r = 1, g = 0, b = 0 }, ns.charDb.colors.health)
+			assert.are.same({ r = 0, g = 0, b = 1 }, ns.charDb.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.charDb.colors.totemStrength)
 
 			ShowTab("food")
 			fakes.Fire(resetShown, "OnClick")
-			assert.are.same(GREEN, ns.db.colors.health)
-			assert.are.same({ r = 0, g = 0, b = 1 }, ns.db.colors.alchemyHealth)
-			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
+			assert.are.same(GREEN, ns.charDb.colors.health)
+			assert.are.same({ r = 0, g = 0, b = 1 }, ns.charDb.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.charDb.colors.totemStrength)
 
 			ShowTab("alchemy")
 			fakes.Fire(resetShown, "OnClick")
-			assert.are.same(GREEN, ns.db.colors.alchemyHealth)
-			assert.are.same({ r = 1, g = 0, b = 1 }, ns.db.colors.totemStrength)
+			assert.are.same(GREEN, ns.charDb.colors.alchemyHealth)
+			assert.are.same({ r = 1, g = 0, b = 1 }, ns.charDb.colors.totemStrength)
 
-			ns.db.colors.health = { r = 1, g = 0, b = 0 }
+			ns.charDb.colors.health = { r = 1, g = 0, b = 0 }
 			ShowTab("totems")
 			fakes.Fire(resetShown, "OnClick")
 			for _, kind in ipairs(ns.COLOR_KINDS) do
 				if KindTab(kind) == "totems" then
-					assert.are.same(GOLD, ns.db.colors[kind.key])
+					assert.are.same(GOLD, ns.charDb.colors[kind.key])
 				end
 			end
-			assert.are.same({ r = 1, g = 0, b = 0 }, ns.db.colors.health)
+			assert.are.same({ r = 1, g = 0, b = 0 }, ns.charDb.colors.health)
 		end)
 	end)
 
@@ -1039,7 +1072,7 @@ describe("Settings window", function()
 			fakes.Fire(PaletteSwatches()[7], "OnClick")
 			local mage = { r = 0.2, g = 0.8, b = 1 }
 			assert.are.same({ 0.2, 0.8, 1 }, wow.colorPicker.rgb)
-			assert.are.same(mage, ns.db.colors.frostDamage)
+			assert.are.same(mage, ns.charDb.colors.frostDamage)
 			assert.are.same(mage, Swatch("frostDamage").color)
 			assert.are.same(mage, PreviewColor("frostDamage"))
 		end)
@@ -1047,7 +1080,7 @@ describe("Settings window", function()
 		it("leaves the previous color when the picker is cancelled", function()
 			fakes.Fire(PaletteSwatches()[7], "OnClick")
 			wow.colorPicker.info.cancelFunc({ r = 0.2, g = 0.6, b = 1 })
-			assert.are.same({ r = 0.2, g = 0.6, b = 1 }, ns.db.colors.frostDamage)
+			assert.are.same({ r = 0.2, g = 0.6, b = 1 }, ns.charDb.colors.frostDamage)
 		end)
 
 		it("makes the picker taller only while it shows", function()
@@ -1560,10 +1593,10 @@ describe("Settings window", function()
 			ns.ShowOptions()
 			ShowTab("totems")
 			fakes.ClickCheckButton(CompactCheckbox())
-			assert.are.same({ totems = true }, ns.db.disabledTabs)
+			assert.are.same({ totems = true }, ns.charDb.disabledTabs)
 			assert.are.same({ strText }, TooltipTexts(wow.env.GameTooltip))
 			fakes.ClickCheckButton(CompactCheckbox())
-			assert.are.same({}, ns.db.disabledTabs)
+			assert.are.same({}, ns.charDb.disabledTabs)
 			assert.are.same(
 				{ "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 				TooltipTexts(wow.env.GameTooltip)
@@ -1575,13 +1608,13 @@ describe("Settings window", function()
 			ns.ShowOptions()
 			ShowTab("food")
 			fakes.ClickCheckButton(CompactCheckbox())
-			assert.are.same({ food = true }, ns.db.disabledTabs)
+			assert.are.same({ food = true }, ns.charDb.disabledTabs)
 			assert.are.same({ MOREL_LINE }, TooltipTexts(wow.env.GameTooltip))
 			-- The preview and the colors stay as they are
 			assert.are.equal("+530 salud (24 s)", PreviewTexts("food")[2])
 
 			fakes.ClickCheckButton(CompactCheckbox())
-			assert.are.same({}, ns.db.disabledTabs)
+			assert.are.same({}, ns.charDb.disabledTabs)
 			assert.are.same({ "+530 salud (24 s)" }, TooltipTexts(wow.env.GameTooltip))
 		end)
 
@@ -1595,9 +1628,14 @@ describe("Settings window", function()
 			assert.is_false(CompactCheckbox():GetChecked())
 		end)
 
-		it("opens with the saved state", function()
-			wow = fakes.NewWoW()
-			wow.env.StatsTrimmerDB = { disabledTabs = { combat = true } }
+		it("opens with the saved per-character state", function()
+			wow = fakes.NewWoW({ playerName = "Druid", realmName = "PvP" })
+			wow.env.StatsTrimmerDB = {
+				characters = {
+					["Druid - PvP"] = { disabledTabs = { combat = true } },
+					["Mage - PvP"] = { disabledTabs = {} },
+				},
+			}
 			ns = helpers.StartStatsTrimmer(wow)
 			ns.ShowOptions()
 			assert.is_false(CompactCheckbox():GetChecked())
@@ -1630,7 +1668,7 @@ describe("Settings window", function()
 			ShowStaff()
 			ns.ShowOptions()
 			fakes.ClickCheckButton(Checkbox())
-			assert.is_true(ns.db.splitSpellPower)
+			assert.is_true(ns.charDb.splitSpellPower)
 			assert.is_false(PreviewHas("+26 poder con hechizos"))
 			-- Spell damage takes spell power's place
 			assert.are.equal("+10 daño con hechizos", PreviewTexts()[3 + KindIndex("spellPower")])
@@ -1644,17 +1682,71 @@ describe("Settings window", function()
 			ns.ShowOptions()
 			fakes.ClickCheckButton(Checkbox())
 			fakes.ClickCheckButton(Checkbox())
-			assert.is_false(ns.db.splitSpellPower)
+			assert.is_false(ns.charDb.splitSpellPower)
 			assert.is_true(PreviewHas("+26 poder con hechizos"))
 		end)
 
-		it("shows the saved setting when opened", function()
-			wow = fakes.NewWoW()
-			wow.env.StatsTrimmerDB = { splitSpellPower = true }
+		it("shows the saved per-character setting when opened", function()
+			wow = fakes.NewWoW({ playerName = "Druid", realmName = "PvP" })
+			wow.env.StatsTrimmerDB = {
+				characters = {
+					["Druid - PvP"] = { splitSpellPower = true },
+					["Mage - PvP"] = { splitSpellPower = false },
+				},
+			}
 			ns = helpers.StartStatsTrimmer(wow)
 			ns.ShowOptions()
 			assert.is_true(Checkbox():GetChecked())
 			assert.is_false(PreviewHas("+26 poder con hechizos"))
+		end)
+	end)
+
+	describe("minimap button checkbox", function()
+		it("starts checked and stays shown across every tab", function()
+			ns.ShowOptions()
+			assert.is_true(MinimapCheckbox():IsShown())
+			assert.is_true(MinimapCheckbox():GetChecked())
+			for _, tab in ipairs(ns.SETTINGS_TABS) do
+				ShowTab(tab.key)
+				assert.is_true(MinimapCheckbox():IsShown())
+			end
+		end)
+
+		it("hides and shows the minimap button and saves the account-wide setting", function()
+			ns.ShowOptions()
+			fakes.ClickCheckButton(MinimapCheckbox())
+			assert.is_false(ns.db.minimap.show)
+			assert.is_false(wow.env.StatsTrimmerMinimapButton:IsShown())
+
+			fakes.ClickCheckButton(MinimapCheckbox())
+			assert.is_true(ns.db.minimap.show)
+			assert.is_true(wow.env.StatsTrimmerMinimapButton:IsShown())
+		end)
+
+		it("opens with the saved hidden state", function()
+			wow = fakes.NewWoW()
+			wow.env.StatsTrimmerDB = { minimap = { show = false } }
+			ns = helpers.StartStatsTrimmer(wow)
+			ns.ShowOptions()
+			assert.is_false(MinimapCheckbox():GetChecked())
+			assert.is_false(wow.env.StatsTrimmerMinimapButton:IsShown())
+		end)
+
+		it("stays inside the window bounds alongside the language dropdown", function()
+			ns.ShowOptions()
+			local windowWidth = wow.env.StatsTrimmerOptionsFrame:GetWidth()
+			local box = MinimapCheckbox()
+			local languageDropdown = box.points[1][2]
+			local languageLabel = languageDropdown.points[1][2]
+			local rowWidth = 70
+				+ languageLabel:GetUnboundedStringWidth()
+				+ 10
+				+ languageDropdown:GetWidth()
+				+ 24
+				+ box:GetWidth()
+				+ box.Text:GetUnboundedStringWidth()
+				+ 12
+			assert.is_true(rowWidth <= windowWidth)
 		end)
 	end)
 

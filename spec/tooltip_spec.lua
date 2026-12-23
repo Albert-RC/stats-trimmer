@@ -44,6 +44,7 @@ local function Setup(prepare, locale)
 	end
 	local ns = helpers.LoadAddon("StatsTrimmer", helpers.TocFiles("StatsTrimmer", "Tooltip.lua"), wow.env)
 	ns.db = ns.LoadSettings(nil)
+	ns.charDb = ns.LoadCharacterSettings(ns.db, "Hero - PvP")
 	wow.items["item:cosedora"] = COSEDORA_STATS
 	wow.items["item:crit"] = { ITEM_MOD_CRIT_RATING_SHORT = 14 }
 	return wow, ns, PreCall(wow, wow.env.Enum.TooltipDataLineType.None)
@@ -89,8 +90,8 @@ describe("Tooltip line pre-call", function()
 	end)
 
 	it("replaces an equip line with compact lines in the saved colors", function()
-		ns.db.colors.spellDamage = { r = 1, g = 0.5, b = 0 }
-		ns.db.colors.spellHealing = { r = 0, g = 0.5, b = 1 }
+		ns.charDb.colors.spellDamage = { r = 1, g = 0.5, b = 0 }
+		ns.charDb.colors.spellHealing = { r = 0, g = 0.5, b = 1 }
 		local consumed, lines = ProcessLine(wow, preCall, COSEDORA_LINE)
 		assert.is_true(consumed)
 		assert.are.same({
@@ -106,13 +107,14 @@ describe("Tooltip line pre-call", function()
 		assert.is_nil(tooltip.lines[2].wrap)
 
 		ns.db = nil
+		ns.charDb = nil
 		local fallback = fakes.ItemTooltip(wow, { hyperlink = "item:cosedora" })
 		preCall(fallback, { leftText = COSEDORA_LINE, leftColor = fakes.Color(0, 1, 0), wrapText = true })
 		assert.is_nil(fallback.lines[1].wrap)
 	end)
 
 	it("leaves equip lines alone while the combat tab's checkbox is cleared", function()
-		ns.db.disabledTabs.combat = true
+		ns.charDb.disabledTabs.combat = true
 		local consumed, lines = ProcessLine(wow, preCall, COSEDORA_LINE)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
@@ -124,9 +126,9 @@ describe("Tooltip line pre-call", function()
 
 		before_each(function()
 			wow.items["item:baston"] = { ITEM_MOD_SPELL_POWER_SHORT = 26, ITEM_MOD_SPIRIT_SHORT = 10 }
-			ns.db.colors.spellPower = { r = 1, g = 0, b = 1 }
-			ns.db.colors.spellDamage = { r = 1, g = 0.5, b = 0 }
-			ns.db.colors.spellHealing = { r = 0, g = 0.5, b = 1 }
+			ns.charDb.colors.spellPower = { r = 1, g = 0, b = 1 }
+			ns.charDb.colors.spellDamage = { r = 1, g = 0.5, b = 0 }
+			ns.charDb.colors.spellHealing = { r = 0, g = 0.5, b = 1 }
 		end)
 
 		it("shows as one line in its own color by default", function()
@@ -135,12 +137,18 @@ describe("Tooltip line pre-call", function()
 		end)
 
 		it("shows as spell damage and healing lines in their colors when the setting splits it", function()
-			ns.db.splitSpellPower = true
+			ns.charDb.splitSpellPower = true
 			local _, lines = ProcessLine(wow, preCall, text, { hyperlink = "item:baston" })
 			assert.are.same({
 				{ text = "+26 daño con hechizos", r = 1, g = 0.5, b = 0 },
 				{ text = "+26 sanación con hechizos", r = 0, g = 0.5, b = 1 },
 			}, lines)
+		end)
+
+		it("stays a single line in the fallback color when character settings haven't loaded yet", function()
+			ns.charDb = nil
+			local _, lines = ProcessLine(wow, preCall, text, { hyperlink = "item:baston" }, fakes.Color(0, 1, 0))
+			assert.are.same({ { text = "+26 poder con hechizos", r = 0, g = 1, b = 0 } }, lines)
 		end)
 	end)
 
@@ -241,13 +249,14 @@ describe("Tooltip line pre-call", function()
 	end)
 
 	it("colors crit lines with their own saved color", function()
-		ns.db.colors.critRating = { r = 1, g = 0.5, b = 0 }
+		ns.charDb.colors.critRating = { r = 1, g = 0.5, b = 0 }
 		local _, lines = ProcessLine(wow, preCall, CRIT_LINE, { hyperlink = "item:crit" }, fakes.Color(0.1, 0.9, 0.2))
 		assert.are.same({ { text = "+1% golpe crítico", r = 1, g = 0.5, b = 0 } }, lines)
 	end)
 
 	it("uses the normal font color before the saved settings are loaded, when the line has none", function()
 		ns.db = nil
+		ns.charDb = nil
 		local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:crit" })
 		preCall(tooltip, { leftText = CRIT_LINE })
 		assert.are.same({ { text = "+1% golpe crítico", r = 1, g = 0.82, b = 0 } }, tooltip.lines)
@@ -300,6 +309,7 @@ describe("Tooltip line pre-call", function()
 
 	it("already works before the saved settings are loaded, in the line's own color", function()
 		ns.db = nil
+		ns.charDb = nil
 		local _, lines = ProcessLine(wow, preCall, COSEDORA_LINE, nil, fakes.Color(0, 1, 0))
 		assert.are.same({ text = "+10 daño con hechizos", r = 0, g = 1, b = 0 }, lines[1])
 	end)
@@ -390,9 +400,9 @@ describe("Food Use lines", function()
 	end)
 
 	it("replaces a food's Use line with compact lines in the saved colors", function()
-		ns.db.colors.health = { r = 1, g = 0, b = 0 }
-		ns.db.colors.attackPower = { r = 0, g = 0, b = 1 }
-		ns.db.colors.experience = { r = 1, g = 1, b = 0 }
+		ns.charDb.colors.health = { r = 1, g = 0, b = 0 }
+		ns.charDb.colors.attackPower = { r = 0, g = 0, b = 1 }
+		ns.charDb.colors.experience = { r = 1, g = 1, b = 0 }
 		local consumed, lines = ProcessUse(wow, SNAPPER_LINE, SNAPPER_SPELL)
 		assert.is_true(consumed)
 		assert.are.same({
@@ -507,8 +517,8 @@ describe("Potion, elixir and flask Use lines", function()
 	end)
 
 	it("replaces the line with compact lines in the alchemy tab's colors, without the shared cooldown", function()
-		ns.db.colors.alchemyAgility = { r = 1, g = 0, b = 0 }
-		ns.db.colors.alchemyCritRating = { r = 0, g = 0, b = 1 }
+		ns.charDb.colors.alchemyAgility = { r = 1, g = 0, b = 0 }
+		ns.charDb.colors.alchemyCritRating = { r = 0, g = 0, b = 1 }
 		local consumed, lines = ProcessUse(wow, MONGOOSE_LINE, 17538)
 		assert.is_true(consumed)
 		assert.are.same({
@@ -525,11 +535,11 @@ describe("Potion, elixir and flask Use lines", function()
 	end)
 
 	it("leaves the line alone while the alchemy tab's checkbox is cleared, but not food's", function()
-		ns.db.disabledTabs.alchemy = true
+		ns.charDb.disabledTabs.alchemy = true
 		local consumed, lines = ProcessUse(wow, TITANS_LINE, 17626)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
-		ns.db.disabledTabs = { food = true }
+		ns.charDb.disabledTabs = { food = true }
 		assert.is_true((ProcessUse(wow, TITANS_LINE, 17626)))
 	end)
 
@@ -559,7 +569,7 @@ describe("Scroll and other consumable Use lines", function()
 	end)
 
 	it("replaces the line with compact lines in the misc tab's colors, without the shared cooldown", function()
-		ns.db.colors.miscAgility = { r = 1, g = 0, b = 0 }
+		ns.charDb.colors.miscAgility = { r = 1, g = 0, b = 0 }
 		local consumed, lines = ProcessUse(wow, SCROLL_LINE, 12174)
 		assert.is_true(consumed)
 		assert.are.same({ { text = "+17 agilidad (30 min)", r = 1, g = 0, b = 0 } }, lines)
@@ -588,16 +598,16 @@ describe("Scroll and other consumable Use lines", function()
 	end)
 
 	it("leaves the line alone while the misc tab's checkbox is cleared, but not alchemy's", function()
-		ns.db.disabledTabs.misc = true
+		ns.charDb.disabledTabs.misc = true
 		local consumed, lines = ProcessUse(wow, SCROLL_LINE, 12174)
 		assert.is_false(consumed)
 		assert.are.same({}, lines)
-		ns.db.disabledTabs = { alchemy = true }
+		ns.charDb.disabledTabs = { alchemy = true }
 		assert.is_true((ProcessUse(wow, SCROLL_LINE, 12174)))
 	end)
 
 	it("leaves a spell a potion or elixir uses too to the alchemy tab (Oil of Olaf's)", function()
-		ns.db.disabledTabs.misc = true
+		ns.charDb.disabledTabs.misc = true
 		local line = "Usar: Aumenta la armadura en 50 p. durante 1 h. (3 |4s:s; de tiempo de reutilización)."
 		assert.is_true((ProcessUse(wow, line, 673)))
 	end)
@@ -636,8 +646,8 @@ describe("Shaman totem spell descriptions", function()
 	it(
 		"replaces a totem spell description with compact lines, coloring benefit and scope while keeping health, range and duration default",
 		function()
-			ns.db.colors.totemStrength = { r = 0.2, g = 0.7, b = 1 }
-			ns.db.colors.totemRaid = { r = 1, g = 0.4, b = 0 }
+			ns.charDb.colors.totemStrength = { r = 0.2, g = 0.7, b = 1 }
+			ns.charDb.colors.totemRaid = { r = 1, g = 0.4, b = 0 }
 			local consumed, lines = ProcessSpell(STR_ES, 25361)
 			assert.is_true(consumed)
 			assert.are.same({
@@ -648,8 +658,8 @@ describe("Shaman totem spell descriptions", function()
 				{ text = "5 min", r = 1, g = 0.82, b = 0 },
 			}, lines)
 
-			ns.db.colors.totemPhysicalDamage = { r = 0.8, g = 0.6, b = 0.4 }
-			ns.db.colors.totemParty = { r = 0.2, g = 0.9, b = 0.3 }
+			ns.charDb.colors.totemPhysicalDamage = { r = 0.8, g = 0.6, b = 0.4 }
+			ns.charDb.colors.totemParty = { r = 0.2, g = 0.9, b = 0.3 }
 			local skinConsumed, skinLines = ProcessSpell(SKIN_ES, 10408)
 			assert.is_true(skinConsumed)
 			assert.are.same({
@@ -710,6 +720,7 @@ describe("Shaman totem spell descriptions", function()
 
 	it("falls back to the line's color or normal font color before settings are loaded", function()
 		ns.db = nil
+		ns.charDb = nil
 		local _, withColor = ProcessSpell(STR_ES, 25361, fakes.Color(0.3, 0.4, 0.5))
 		assert.are.same({
 			{ text = "+53 fuerza", r = 0.3, g = 0.4, b = 0.5 },
@@ -748,9 +759,9 @@ describe("Shaman totem spell descriptions", function()
 		end
 
 		it("while the totems tab's checkbox is cleared, but not another tab's", function()
-			ns.db.disabledTabs.totems = true
+			ns.charDb.disabledTabs.totems = true
 			AssertUntouched(ProcessSpell(STR_ES, 25361))
-			ns.db.disabledTabs = { misc = true }
+			ns.charDb.disabledTabs = { misc = true }
 			assert.is_true((ProcessSpell(STR_ES, 25361)))
 		end)
 

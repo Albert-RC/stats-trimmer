@@ -790,7 +790,7 @@ ns.DEFAULTS = {
 	collapsedSections = {},
 	-- Tabs whose lines keep their original text in the tooltips: SETTINGS_TABS key -> true
 	disabledTabs = {},
-	minimap = { angle = 200 },
+	minimap = { angle = 200, show = true },
 }
 local groupTabs = {}
 for _, group in ipairs(ns.COLOR_GROUPS) do
@@ -834,14 +834,31 @@ local function HasKey(list, value)
 	return false
 end
 
--- A fresh copy of a kind's default color, never the shared default table
-function ns.GetDefaultColor(kindKey)
-	local default = ns.DEFAULTS.colors[kindKey]
-	return { r = default.r, g = default.g, b = default.b }
+-- A fresh copy of a color table so callers never mutate a shared default or legacy seed
+local function CopyColor(color)
+	return { r = color.r, g = color.g, b = color.b }
 end
 
--- Completes the saved settings table in place and returns it: missing or invalid values get a copy of
--- their default, valid saved values are kept.
+-- A fresh copy of a kind's default color, never the shared default table
+function ns.GetDefaultColor(kindKey)
+	return CopyColor(ns.DEFAULTS.colors[kindKey])
+end
+
+-- SavedVariables key for a character ("Name - Realm"), or nil until both are known. On PLAYER_LOGIN
+-- (`allowNameOnly`), falls back to the character name alone if the client still reports no realm.
+function ns.GetCharacterKey(name, realm, allowNameOnly)
+	if type(name) ~= "string" or name == "" then
+		return nil
+	end
+	if type(realm) == "string" and realm ~= "" then
+		return name .. " - " .. realm
+	end
+	return allowNameOnly and name or nil
+end
+
+-- Completes the account-wide saved settings table in place and returns it: missing or invalid values get a copy of
+-- their default, valid saved values are kept. Legacy top-level per-character keys (colors, splitSpellPower,
+-- disabledTabs) are left untouched as read-only seeds for characters logging in for the first time.
 function ns.LoadSettings(saved)
 	local settings = type(saved) == "table" and saved or {}
 
@@ -850,9 +867,6 @@ function ns.LoadSettings(saved)
 	end
 	if not IsLanguage(settings.language) then
 		settings.language = ns.DEFAULTS.language
-	end
-	if type(settings.splitSpellPower) ~= "boolean" then
-		settings.splitSpellPower = ns.DEFAULTS.splitSpellPower
 	end
 
 	-- Only sections that still exist and can collapse, marked true
@@ -865,36 +879,86 @@ function ns.LoadSettings(saved)
 		end
 	end
 
-	-- Only tabs that exist, marked true
-	if type(settings.disabledTabs) ~= "table" then
-		settings.disabledTabs = {}
-	end
-	for key, value in pairs(settings.disabledTabs) do
-		if value ~= true or not HasKey(ns.SETTINGS_TABS, key) then
-			settings.disabledTabs[key] = nil
-		end
-	end
-
-	if type(settings.colors) ~= "table" then
-		settings.colors = {}
-	end
-	for key in pairs(settings.colors) do
-		if not ns.DEFAULTS.colors[key] then
-			settings.colors[key] = nil
-		end
-	end
-	for kindKey in pairs(ns.DEFAULTS.colors) do
-		if not IsColor(settings.colors[kindKey]) then
-			settings.colors[kindKey] = ns.GetDefaultColor(kindKey)
-		end
-	end
-
 	if type(settings.minimap) ~= "table" then
 		settings.minimap = {}
 	end
 	if not IsAngle(settings.minimap.angle) then
 		settings.minimap.angle = ns.DEFAULTS.minimap.angle
 	end
+	if type(settings.minimap.show) ~= "boolean" then
+		settings.minimap.show = ns.DEFAULTS.minimap.show
+	end
+
+	if type(settings.characters) ~= "table" then
+		settings.characters = {}
+	end
 
 	return settings
+end
+
+-- Completes and returns a character's saved settings (colors, splitSpellPower and disabledTabs) inside
+-- `settings.characters[charKey]`. A character with no entry yet inherits any valid legacy account-wide values
+-- as independent copies, falling back to ns.DEFAULTS.
+function ns.LoadCharacterSettings(settings, charKey)
+	if type(settings.characters) ~= "table" then
+		settings.characters = {}
+	end
+
+	local existing = settings.characters[charKey]
+	if type(existing) == "table" then
+		if type(existing.splitSpellPower) ~= "boolean" then
+			existing.splitSpellPower = ns.DEFAULTS.splitSpellPower
+		end
+
+		-- Only tabs that exist, marked true
+		if type(existing.disabledTabs) ~= "table" then
+			existing.disabledTabs = {}
+		end
+		for key, value in pairs(existing.disabledTabs) do
+			if value ~= true or not HasKey(ns.SETTINGS_TABS, key) then
+				existing.disabledTabs[key] = nil
+			end
+		end
+
+		if type(existing.colors) ~= "table" then
+			existing.colors = {}
+		end
+		for key in pairs(existing.colors) do
+			if not ns.DEFAULTS.colors[key] then
+				existing.colors[key] = nil
+			end
+		end
+		for kindKey in pairs(ns.DEFAULTS.colors) do
+			if not IsColor(existing.colors[kindKey]) then
+				existing.colors[kindKey] = ns.GetDefaultColor(kindKey)
+			end
+		end
+
+		return existing
+	end
+
+	local char = {
+		splitSpellPower = type(settings.splitSpellPower) == "boolean" and settings.splitSpellPower
+			or ns.DEFAULTS.splitSpellPower,
+		disabledTabs = {},
+		colors = {},
+	}
+	if type(settings.disabledTabs) == "table" then
+		for key, value in pairs(settings.disabledTabs) do
+			if value == true and HasKey(ns.SETTINGS_TABS, key) then
+				char.disabledTabs[key] = true
+			end
+		end
+	end
+	local legacyColors = type(settings.colors) == "table" and settings.colors or nil
+	for kindKey in pairs(ns.DEFAULTS.colors) do
+		if legacyColors and IsColor(legacyColors[kindKey]) then
+			char.colors[kindKey] = CopyColor(legacyColors[kindKey])
+		else
+			char.colors[kindKey] = ns.GetDefaultColor(kindKey)
+		end
+	end
+
+	settings.characters[charKey] = char
+	return char
 end

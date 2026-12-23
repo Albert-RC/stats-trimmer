@@ -4,6 +4,9 @@
 
 - Searing Totem (`40-54 fire damage`, `5 health`, `20 yd`, `55 sec`) and Magma Totem (`73 fire damage (2 sec)`, `5 health`, `8 yd`, `20 sec`) get compact lines too, covering all 14 totem families (56 spells on build 1.60.1.70938) with Call of Flame and Spell Power scaling preserved. Both share the existing Fire damage color row in the Totems tab, with their own preview cards under Fire Totem (13 cards total).
 - Compact tooltip lines no longer inherit Blizzard's narrow paragraph wrapping, so tooltips widen to keep lines like `+246 poder de ataque cuerpo a cuerpo` on a single line.
+- Colors, the per-tab compact checkboxes and the "Split spell power" setting are now saved **per character** (inside `StatsTrimmerDB`), so different characters can use their own colors and tab settings (for example, orange spell power on a Balance Druid and blue on a Mage). The original-text key, language, collapsed color sections and minimap button settings stay account-wide.
+- Existing characters automatically inherit your previously saved colors, tab checkboxes and spell power split on their first login, then diverge independently when changed.
+- New account-wide "Show minimap button" checkbox in the settings window (on by default): clear it to hide the minimap icon (settings remain reachable through **Options > AddOns > Stats Trimmer**).
 
 ## v0.8.0 (2026-12-04)
 

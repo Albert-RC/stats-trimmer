@@ -35,6 +35,11 @@ function ns.UpdateMinimapButtonPosition()
 	button:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
 end
 
+-- Shows or hides the minimap button to match the saved account-wide setting
+function ns.UpdateMinimapButtonVisibility()
+	button:SetShown(ns.db.minimap.show)
+end
+
 -- Minimap addons can resize the minimap after login. The button follows the new edge, unless it is still
 -- waiting for the saved angle or MinimapButtonButton has collected it.
 Minimap:HookScript("OnSizeChanged", function()

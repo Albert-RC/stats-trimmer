@@ -23,7 +23,7 @@ Each line shows what the item adds, as in the game's own item comparison. The or
 - **Compact Shaman totem tooltips:** benefit or damage, totem health, target (Party/Raid), range and duration on separate lines, with talent and Spell Power bonuses preserved.
 - **Any client language.** Lines are recognized through the game's own data, not English text. The compact lines use the game's own stat names, in your client's language or another one you pick.
 - **Original text on demand.** Hold **Ctrl** over an item or totem to see the original lines. You can switch the key to Alt or Shift.
-- **Your colors.** Pick a color for each kind of line, or one of the game's class colors, and see it live in a preview tooltip. Item and consumable lines start in the usual equip green, and totems start in Blizzard's spell yellow, so nothing changes until you want it to.
+- **Your colors, per character.** Pick a color for each kind of line, or one of the game's class colors, saved separately for each character and shown live in a preview tooltip. Item and consumable lines start in the usual equip green, and totems start in Blizzard's spell yellow, so nothing changes until you want it to.
 - **Minimap button** that you can drag around the minimap. MinimapButtonButton collects it automatically.
 - **Lightweight.** No libraries and nothing to set up.
 
@@ -72,8 +72,9 @@ Click the minimap button, or go to **Options > AddOns > Stats Trimmer**.
 
 - **Show original text while holding:** Ctrl (default), Alt or Shift. Keep in mind that Shift also compares items.
 - **Language:** your client's language (default), or English, German, Spanish, Mexican Spanish, French, Italian or Portuguese, without restarting the game. Russian, Korean and Chinese clients offer only English besides their own, since their fonts may lack accented letters. It changes the compact lines (`+10 spell damage`, `+10 daño con hechizos`…) and the game's texts in this window. MP5 and HP5 read the same in every language.
+- **Show minimap button:** on by default, saved account-wide. Clear it to hide the minimap icon; you can still open the settings from **Options > AddOns > Stats Trimmer**.
 
-The rest is in five tabs, **Combat** for items' lines, **Food & Drink** for food's, **Alchemy** for flasks', elixirs' and potions', **Miscellaneous** for scrolls and other consumables, and **Totems** for Shaman totems:
+The rest is saved per character in five tabs, **Combat** for items' lines, **Food & Drink** for food's, **Alchemy** for flasks', elixirs' and potions', **Miscellaneous** for scrolls and other consumables, and **Totems** for Shaman totems:
 
 - **Compact equip lines**, **Compact food and drink lines**, **Compact flask, elixir and potion lines**, **Compact scroll and other consumable lines**, **Compact totem lines:** on by default, one in each tab. Clear one to keep those lines in the game's own text, for example if you only want the food lines compacted.
 - **Split spell power into spell damage and spell healing when both values are the same** (Combat): off by default. Spell power that adds damage and healing shows as one line, `+26 spell power`, like the game's item comparison; with this on, it shows as `+26 spell damage` and `+26 spell healing`.

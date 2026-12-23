@@ -22,6 +22,7 @@ read_globals = {
 	"GameTooltip",
 	"GetCursorPosition",
 	"GetLocale",
+	"GetRealmName",
 	"GetTotemInfo",
 	"hooksecurefunc",
 	"issecretvalue",
@@ -47,6 +48,7 @@ read_globals = {
 	"TooltipDataProcessor",
 	"UIParent",
 	"UISpecialFrames",
+	"UnitName",
 	"WorldFrame",
 }
 
