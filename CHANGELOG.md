@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 (2026-12-23)
 
 - Searing Totem (`40-54 fire damage`, `5 health`, `20 yd`, `55 sec`) and Magma Totem (`73 fire damage (2 sec)`, `5 health`, `8 yd`, `20 sec`) get compact lines too, covering all 14 totem families (56 spells on build 1.60.1.70938) with Call of Flame and Spell Power scaling preserved. Both share the existing Fire damage color row in the Totems tab, with their own preview cards under Fire Totem (13 cards total).
 - Compact tooltip lines no longer inherit Blizzard's narrow paragraph wrapping, so tooltips widen to keep lines like `+246 poder de ataque cuerpo a cuerpo` on a single line.
