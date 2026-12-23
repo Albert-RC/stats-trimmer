@@ -99,16 +99,16 @@ describe("Tooltip line pre-call", function()
 		}, lines)
 	end)
 
-	it("forwards wrapText from the original line data to AddLine", function()
+	it("leaves wrap off even when the original line had wrapText so the tooltip widens to fit", function()
 		local tooltip = fakes.ItemTooltip(wow, { hyperlink = "item:cosedora" })
 		preCall(tooltip, { leftText = COSEDORA_LINE, leftColor = fakes.Color(0, 1, 0), wrapText = true })
-		assert.is_true(tooltip.lines[1].wrap)
-		assert.is_true(tooltip.lines[2].wrap)
+		assert.is_nil(tooltip.lines[1].wrap)
+		assert.is_nil(tooltip.lines[2].wrap)
 
 		ns.db = nil
 		local fallback = fakes.ItemTooltip(wow, { hyperlink = "item:cosedora" })
 		preCall(fallback, { leftText = COSEDORA_LINE, leftColor = fakes.Color(0, 1, 0), wrapText = true })
-		assert.is_true(fallback.lines[1].wrap)
+		assert.is_nil(fallback.lines[1].wrap)
 	end)
 
 	it("leaves equip lines alone while the combat tab's checkbox is cleared", function()
