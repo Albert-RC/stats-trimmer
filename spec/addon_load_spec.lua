@@ -29,9 +29,11 @@ describe("Stats Trimmer load order", function()
 	end)
 
 	it("loads every .toc file against the WoW API and starts on ADDON_LOADED", function()
-		local wow = fakes.NewWoW()
+		local wow = fakes.NewWoW({ playerName = "Cheese Smuggler", realmName = "PvP" })
 		local ns = helpers.StartStatsTrimmer(wow)
 		assert.is_not_nil(ns.db)
+		assert.is_not_nil(ns.charDb)
+		assert.are.equal(ns.charDb, ns.db.characters["Cheese Smuggler - PvP"])
 		assert.are.equal(3, #wow.preCalls)
 		assert.is_not_nil(ns.FOODS[435])
 		assert.is_not_nil(ns.ALCHEMY[17626])
@@ -40,6 +42,88 @@ describe("Stats Trimmer load order", function()
 		assert.is_not_nil(wow.env.StatsTrimmerMinimapButton)
 		assert.are.equal(1, #wow.categories)
 	end)
+
+	it("waits for PLAYER_LOGIN when the character name or realm isn't ready on ADDON_LOADED", function()
+		local wow = fakes.NewWoW({ playerName = "Cheese Smuggler", realmName = false })
+		wow.env.StatsTrimmerDB = {
+			characters = {
+				["Cheese Smuggler - PvP"] = {
+					colors = { health = { r = 1, g = 0.5, b = 0 } },
+				},
+			},
+		}
+		local ns = helpers.StartStatsTrimmer(wow)
+		assert.is_not_nil(ns.db)
+		assert.is_nil(ns.charDb)
+		-- Opening options before character settings are ready does nothing
+		ns.ShowOptions()
+		assert.is_nil(wow.env.StatsTrimmerOptionsFrame)
+
+		-- A tooltip shown before PLAYER_LOGIN compacts in the fallback color, then refreshes once PLAYER_LOGIN fires
+		local onUse = wow.env.Enum.TooltipDataLineType.ItemSpellTriggerOnUse
+		fakes.ShowItem(wow, wow.env.GameTooltip, wow.env.UIParent, "ANCHOR_NONE", {
+			lines = { { leftText = MOREL_LINE, leftColor = fakes.Color(0, 1, 0), type = onUse, spellID = 435 } },
+		})
+		assert.are.same({ text = "+530 salud (24 s)", r = 0, g = 1, b = 0 }, wow.env.GameTooltip.lines[1])
+
+		wow.realmName = "PvP"
+		fakes.FireEvent(wow, "PLAYER_LOGIN")
+		assert.are.equal(ns.db.characters["Cheese Smuggler - PvP"], ns.charDb)
+		assert.are.same({ text = "+530 salud (24 s)", r = 1, g = 0.5, b = 0 }, wow.env.GameTooltip.lines[1])
+		ns.ShowOptions()
+		assert.is_true(wow.env.StatsTrimmerOptionsFrame:IsShown())
+	end)
+
+	it("falls back to character name alone on PLAYER_LOGIN if the realm is still empty", function()
+		local wow = fakes.NewWoW({ playerName = "Solo", realmName = "" })
+		local ns = helpers.StartStatsTrimmer(wow)
+		assert.is_nil(ns.charDb)
+		fakes.FireEvent(wow, "PLAYER_LOGIN")
+		assert.are.equal(ns.db.characters["Solo"], ns.charDb)
+	end)
+
+	it("leaves charDb nil on PLAYER_LOGIN if the player name is still unavailable", function()
+		local wow = fakes.NewWoW({ playerName = false, realmName = false })
+		local ns = helpers.StartStatsTrimmer(wow)
+		assert.is_nil(ns.charDb)
+		fakes.FireEvent(wow, "PLAYER_LOGIN")
+		assert.is_nil(ns.charDb)
+	end)
+
+	it(
+		"keeps colors, splitSpellPower and disabledTabs separate per character while sharing account settings",
+		function()
+			local sharedDB = {
+				language = "enUS",
+				originalTextKey = "ALT",
+				collapsedSections = { attack = true },
+				minimap = { angle = 90 },
+			}
+
+			local druidWow = fakes.NewWoW({ playerName = "Moonkin", realmName = "PvP" })
+			druidWow.env.StatsTrimmerDB = sharedDB
+			local druidNs = helpers.StartStatsTrimmer(druidWow)
+			druidNs.charDb.colors.spellPower = { r = 1, g = 0.49, b = 0.04 }
+			druidNs.charDb.splitSpellPower = true
+			druidNs.charDb.disabledTabs.totems = true
+
+			local mageWow = fakes.NewWoW({ playerName = "Frosty", realmName = "PvP" })
+			mageWow.env.StatsTrimmerDB = sharedDB
+			local mageNs = helpers.StartStatsTrimmer(mageWow)
+			mageNs.charDb.colors.spellPower = { r = 0.25, g = 0.78, b = 0.92 }
+
+			assert.are.equal("enUS", mageNs.db.language)
+			assert.are.equal("ALT", mageNs.db.originalTextKey)
+			assert.are.same({ attack = true }, mageNs.db.collapsedSections)
+			assert.are.equal(90, mageNs.db.minimap.angle)
+			assert.are.same({ r = 1, g = 0.49, b = 0.04 }, sharedDB.characters["Moonkin - PvP"].colors.spellPower)
+			assert.are.same({ r = 0.25, g = 0.78, b = 0.92 }, sharedDB.characters["Frosty - PvP"].colors.spellPower)
+			assert.is_true(sharedDB.characters["Moonkin - PvP"].splitSpellPower)
+			assert.is_false(sharedDB.characters["Frosty - PvP"].splitSpellPower)
+			assert.are.same({ totems = true }, sharedDB.characters["Moonkin - PvP"].disabledTabs)
+			assert.are.same({}, sharedDB.characters["Frosty - PvP"].disabledTabs)
+		end
+	)
 
 	it("works without Locales.lua, which /reload doesn't load right after an update", function()
 		local wow = fakes.NewWoW()

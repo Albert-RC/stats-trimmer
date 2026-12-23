@@ -537,6 +537,28 @@ describe("IsOriginalTextEventKey", function()
 	end)
 end)
 
+describe("GetCharacterKey", function()
+	local ns = LoadConfig()
+
+	it("combines character name and realm, including Forever's two-word names", function()
+		assert.are.equal("Cheese Smuggler - PvP", ns.GetCharacterKey("Cheese Smuggler", "PvP"))
+		assert.are.equal("Hero - PvP", ns.GetCharacterKey("Hero", "PvP", true))
+	end)
+
+	it("returns nil when the character name is missing or empty", function()
+		assert.is_nil(ns.GetCharacterKey(nil, "PvP"))
+		assert.is_nil(ns.GetCharacterKey("", "PvP"))
+		assert.is_nil(ns.GetCharacterKey(nil, "PvP", true))
+	end)
+
+	it("waits for the realm before PLAYER_LOGIN, and falls back to name alone on PLAYER_LOGIN", function()
+		assert.is_nil(ns.GetCharacterKey("Cheese Smuggler", nil, false))
+		assert.is_nil(ns.GetCharacterKey("Cheese Smuggler", "", false))
+		assert.are.equal("Cheese Smuggler", ns.GetCharacterKey("Cheese Smuggler", nil, true))
+		assert.are.equal("Cheese Smuggler", ns.GetCharacterKey("Cheese Smuggler", "", true))
+	end)
+end)
+
 describe("LoadSettings", function()
 	local ns
 
@@ -544,47 +566,53 @@ describe("LoadSettings", function()
 		ns = LoadConfig()
 	end)
 
-	it("returns the defaults when nothing is saved, with Blizzard gold for totems", function()
+	it("returns account-wide defaults when nothing is saved, without creating legacy per-character fields", function()
 		local settings = ns.LoadSettings(nil)
 		assert.are.equal("CTRL", settings.originalTextKey)
 		assert.are.equal("CLIENT", settings.language)
-		assert.is_false(settings.splitSpellPower)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.frostDamage)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellPower)
-		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemStrength)
-		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemRaid)
 		assert.are.same({}, settings.collapsedSections)
 		assert.are.equal(200, settings.minimap.angle)
+		assert.is_true(settings.minimap.show)
+		assert.are.same({}, settings.characters)
+		assert.is_nil(settings.colors)
+		assert.is_nil(settings.splitSpellPower)
+		assert.is_nil(settings.disabledTabs)
 	end)
 
-	it("starts fresh when saved settings or colors aren't a table", function()
+	it("starts fresh when saved settings or characters aren't a table", function()
 		local fromString = ns.LoadSettings("corrupt")
 		assert.are.equal("CTRL", fromString.originalTextKey)
-		assert.are.same({ r = 1, g = 0.82, b = 0 }, fromString.colors.totemParty)
+		assert.are.same({}, fromString.characters)
 
-		local badColors = ns.LoadSettings({ colors = "red" })
-		assert.are.same({ r = 0, g = 1, b = 0 }, badColors.colors.spellDamage)
-		assert.are.same({ r = 1, g = 0.82, b = 0 }, badColors.colors.totemWindfury)
+		local badChars = ns.LoadSettings({ characters = "none" })
+		assert.are.same({}, badChars.characters)
 	end)
 
-	it("keeps saved values and fills the missing ones", function()
+	it("keeps saved account-wide values, legacy seed keys and unknown top-level keys", function()
+		local legacyColors = { frostDamage = { r = 0.2, g = 0.6, b = 1 } }
 		local saved = {
 			originalTextKey = "ALT",
 			language = "deDE",
 			splitSpellPower = true,
-			colors = { frostDamage = { r = 0.2, g = 0.6, b = 1 } },
+			colors = legacyColors,
+			disabledTabs = { food = true },
 			collapsedSections = { spell = true, defense = true },
-			minimap = { angle = 45 },
+			minimap = { angle = 45, show = false },
+			characters = { ["Mage - PvP"] = { splitSpellPower = false } },
+			customExtra = "keep",
 		}
 		local settings = ns.LoadSettings(saved)
 		assert.are.equal(saved, settings)
 		assert.are.equal("ALT", settings.originalTextKey)
 		assert.are.equal("deDE", settings.language)
 		assert.is_true(settings.splitSpellPower)
-		assert.are.same({ r = 0.2, g = 0.6, b = 1 }, settings.colors.frostDamage)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellDamage)
+		assert.are.equal(legacyColors, settings.colors)
+		assert.are.same({ food = true }, settings.disabledTabs)
 		assert.are.same({ spell = true, defense = true }, settings.collapsedSections)
 		assert.are.equal(45, settings.minimap.angle)
+		assert.is_false(settings.minimap.show)
+		assert.are.same({ ["Mage - PvP"] = { splitSpellPower = false } }, settings.characters)
+		assert.are.equal("keep", settings.customExtra)
 	end)
 
 	it("keeps only collapsed sections that exist and can collapse, marked true", function()
@@ -595,59 +623,172 @@ describe("LoadSettings", function()
 		assert.are.same({}, ns.LoadSettings({ collapsedSections = "spell" }).collapsedSections)
 	end)
 
-	it("doesn't share color tables with the defaults", function()
-		local settings = ns.LoadSettings(nil)
-		settings.colors.spellDamage.r = 1
-		assert.are.same({ r = 0, g = 1, b = 0 }, ns.DEFAULTS.colors.spellDamage)
-		assert.is_false(settings.colors.spellDamage == settings.colors.spellHealing)
-	end)
-
-	it("replaces invalid values with defaults", function()
+	it("replaces invalid account-wide values with defaults", function()
 		local settings = ns.LoadSettings({
 			originalTextKey = "F13",
 			language = "KLINGON",
-			splitSpellPower = "yes",
-			colors = {
-				spellDamage = { r = 2, g = 0, b = 0 },
-				spellHealing = { r = -0.1, g = 0, b = 0 },
-				mp5 = { r = 0, g = 1 },
-				hp5 = "red",
-				totemStrength = { r = 0, g = 2, b = 0 },
-			},
 			minimap = "left",
 		})
 		assert.are.equal("CTRL", settings.originalTextKey)
 		assert.are.equal("CLIENT", settings.language)
-		assert.is_false(settings.splitSpellPower)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellDamage)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellHealing)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.mp5)
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.hp5)
-		assert.are.same({ r = 1, g = 0.82, b = 0 }, settings.colors.totemStrength)
 		assert.are.equal(200, settings.minimap.angle)
+		assert.is_true(settings.minimap.show)
 		assert.are.equal("CLIENT", ns.LoadSettings({ language = 123 }).language)
 		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = "90" } }).minimap.angle)
+		assert.is_true(ns.LoadSettings({ minimap = { show = "no" } }).minimap.show)
 	end)
 
-	it("replaces numbers that aren't finite with defaults", function()
+	it("replaces non-finite minimap angles with the default", function()
 		local nan = 0 / 0
-		local settings = ns.LoadSettings({
-			colors = { spellDamage = { r = nan, g = 0, b = 0 } },
-			minimap = { angle = nan },
-		})
-		assert.are.same({ r = 0, g = 1, b = 0 }, settings.colors.spellDamage)
-		assert.are.equal(200, settings.minimap.angle)
+		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = nan } }).minimap.angle)
 		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = math.huge } }).minimap.angle)
 		assert.are.equal(200, ns.LoadSettings({ minimap = { angle = -math.huge } }).minimap.angle)
 	end)
-	it("drops obsolete color keys while keeping unknown top-level keys", function()
+end)
+
+describe("LoadCharacterSettings", function()
+	local ns
+
+	before_each(function()
+		ns = LoadConfig()
+	end)
+
+	it("returns defaults for a new character when nothing is saved, with Blizzard gold for totems", function()
+		local settings = ns.LoadSettings(nil)
+		local char = ns.LoadCharacterSettings(settings, "Druid - PvP")
+		assert.are.equal(char, settings.characters["Druid - PvP"])
+		assert.is_false(char.splitSpellPower)
+		assert.are.same({}, char.disabledTabs)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.frostDamage)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.spellPower)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, char.colors.totemStrength)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, char.colors.totemRaid)
+	end)
+
+	it("creates characters table if missing and replaces corrupt character entries", function()
+		local settings = {}
+		local char = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		assert.are.equal(char, settings.characters["Mage - PvP"])
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, char.colors.totemParty)
+
+		settings.characters["Corrupt - PvP"] = "bad"
+		local recovered = ns.LoadCharacterSettings(settings, "Corrupt - PvP")
+		assert.are.same({ r = 0, g = 1, b = 0 }, recovered.colors.spellDamage)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, recovered.colors.totemWindfury)
+	end)
+
+	it("keeps saved character values in place, fills missing ones and drops obsolete keys", function()
+		local existing = {
+			splitSpellPower = true,
+			disabledTabs = { food = true, totems = true, alchemy = 1, removed = true },
+			colors = {
+				frostDamage = { r = 0.2, g = 0.6, b = 1 },
+				removedKind = { r = 1, g = 0, b = 0 },
+			},
+		}
 		local settings = ns.LoadSettings({
-			colors = { spellDamage = { r = 0.5, g = 0.5, b = 0.5 }, removedKind = { r = 1, g = 0, b = 0 } },
-			customExtra = "keep",
+			colors = { frostDamage = { r = 1, g = 0, b = 0 }, spellDamage = { r = 1, g = 0.5, b = 0 } },
+			splitSpellPower = false,
+			disabledTabs = { combat = true },
+			characters = { ["Mage - PvP"] = existing },
 		})
-		assert.is_nil(settings.colors.removedKind)
-		assert.are.same({ r = 0.5, g = 0.5, b = 0.5 }, settings.colors.spellDamage)
-		assert.are.equal("keep", settings.customExtra)
+		local char = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		assert.are.equal(existing, char)
+		assert.is_true(char.splitSpellPower)
+		assert.are.same({ food = true, totems = true }, char.disabledTabs)
+		assert.are.same({ r = 0.2, g = 0.6, b = 1 }, char.colors.frostDamage)
+		-- Existing character gets defaults for missing colors, not the legacy account seed
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.spellDamage)
+		assert.is_nil(char.colors.removedKind)
+	end)
+
+	it("replaces invalid saved character values and non-finite color channels with defaults", function()
+		local nan = 0 / 0
+		local settings = ns.LoadSettings({
+			characters = {
+				["Mage - PvP"] = {
+					splitSpellPower = "yes",
+					disabledTabs = "food",
+					colors = {
+						spellDamage = { r = 2, g = 0, b = 0 },
+						spellHealing = { r = -0.1, g = 0, b = 0 },
+						mp5 = { r = 0, g = 1 },
+						hp5 = "red",
+						frostDamage = { r = nan, g = 0, b = 0 },
+						totemStrength = { r = 0, g = 2, b = 0 },
+					},
+				},
+				["BadColors - PvP"] = { colors = "red" },
+			},
+		})
+		local char = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		assert.is_false(char.splitSpellPower)
+		assert.are.same({}, char.disabledTabs)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.spellDamage)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.spellHealing)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.mp5)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.hp5)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.frostDamage)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, char.colors.totemStrength)
+
+		local badColors = ns.LoadCharacterSettings(settings, "BadColors - PvP")
+		assert.are.same({ r = 0, g = 1, b = 0 }, badColors.colors.spellDamage)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, badColors.colors.totemWindfury)
+	end)
+
+	it("doesn't share color tables with the defaults", function()
+		local settings = ns.LoadSettings(nil)
+		local char = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		char.colors.spellDamage.r = 1
+		assert.are.same({ r = 0, g = 1, b = 0 }, ns.DEFAULTS.colors.spellDamage)
+		assert.is_false(char.colors.spellDamage == char.colors.spellHealing)
+	end)
+
+	it("seeds each new character from legacy account-wide settings as independent copies", function()
+		local legacySpellPower = { r = 0.25, g = 0.78, b = 0.92 }
+		local settings = ns.LoadSettings({
+			splitSpellPower = true,
+			disabledTabs = { food = true, alchemy = 1, removed = true },
+			colors = {
+				spellPower = legacySpellPower,
+				spellDamage = { r = 2, g = 0, b = 0 },
+				removedKind = { r = 1, g = 0, b = 0 },
+			},
+		})
+
+		local druid = ns.LoadCharacterSettings(settings, "Druid - PvP")
+		assert.is_true(druid.splitSpellPower)
+		assert.are.same({ food = true }, druid.disabledTabs)
+		assert.are.same({ r = 0.25, g = 0.78, b = 0.92 }, druid.colors.spellPower)
+		assert.are.same({ r = 0, g = 1, b = 0 }, druid.colors.spellDamage)
+		assert.is_nil(druid.colors.removedKind)
+
+		-- Changing the first character's settings leaves the legacy seed untouched for other characters
+		druid.colors.spellPower.r, druid.colors.spellPower.g, druid.colors.spellPower.b = 1, 0.49, 0.04
+		druid.splitSpellPower = false
+		druid.disabledTabs.combat = true
+
+		local mage = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		assert.is_true(mage.splitSpellPower)
+		assert.are.same({ food = true }, mage.disabledTabs)
+		assert.are.same({ r = 0.25, g = 0.78, b = 0.92 }, mage.colors.spellPower)
+		assert.are.same({ r = 0.25, g = 0.78, b = 0.92 }, legacySpellPower)
+		assert.is_false(druid.colors.spellPower == mage.colors.spellPower)
+		assert.is_false(druid.colors.spellPower == legacySpellPower)
+		assert.is_false(druid.disabledTabs == mage.disabledTabs)
+	end)
+
+	it("falls back to defaults when legacy account-wide seed fields are invalid", function()
+		local settings = ns.LoadSettings({
+			splitSpellPower = "yes",
+			disabledTabs = "food",
+			colors = "red",
+		})
+		local char = ns.LoadCharacterSettings(settings, "Mage - PvP")
+		assert.is_false(char.splitSpellPower)
+		assert.are.same({}, char.disabledTabs)
+		assert.are.same({ r = 0, g = 1, b = 0 }, char.colors.spellPower)
+		assert.are.same({ r = 1, g = 0.82, b = 0 }, char.colors.totemStrength)
 	end)
 end)
 
@@ -673,20 +814,26 @@ describe("settings tabs", function()
 
 	it("each compact their lines by default, and keep their original text when disabled", function()
 		local settings = ns.LoadSettings(nil)
+		local char = ns.LoadCharacterSettings(settings, "Hero - PvP")
 		for _, tab in ipairs(ns.SETTINGS_TABS) do
-			assert.is_true(ns.IsCompacting(settings, tab.key))
+			assert.is_true(ns.IsCompacting(char, tab.key))
 		end
-		settings.disabledTabs.food = true
-		settings.disabledTabs.totems = true
-		assert.is_false(ns.IsCompacting(settings, "food"))
-		assert.is_false(ns.IsCompacting(settings, "totems"))
-		assert.is_true(ns.IsCompacting(settings, "alchemy"))
+		char.disabledTabs.food = true
+		char.disabledTabs.totems = true
+		assert.is_false(ns.IsCompacting(char, "food"))
+		assert.is_false(ns.IsCompacting(char, "totems"))
+		assert.is_true(ns.IsCompacting(char, "alchemy"))
 	end)
 
-	it("keep only known tabs marked disabled when the settings load", function()
-		local settings = ns.LoadSettings({ disabledTabs = { food = true, totems = true, alchemy = 1, removed = true } })
-		assert.are.same({ food = true, totems = true }, settings.disabledTabs)
-		assert.are.same({}, ns.LoadSettings({ disabledTabs = "food" }).disabledTabs)
+	it("keep only known tabs marked disabled when character settings load", function()
+		local settings = ns.LoadSettings({
+			characters = {
+				["Hero - PvP"] = { disabledTabs = { food = true, totems = true, alchemy = 1, removed = true } },
+				["Bad - PvP"] = { disabledTabs = "food" },
+			},
+		})
+		assert.are.same({ food = true, totems = true }, ns.LoadCharacterSettings(settings, "Hero - PvP").disabledTabs)
+		assert.are.same({}, ns.LoadCharacterSettings(settings, "Bad - PvP").disabledTabs)
 	end)
 
 	it("name what their checkbox turns on and off", function()

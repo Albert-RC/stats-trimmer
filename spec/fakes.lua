@@ -918,6 +918,14 @@ local function SetupAPIs(wow)
 	env.GetCursorPosition = function()
 		return wow.cursor[1], wow.cursor[2]
 	end
+	env.UnitName = function(unit)
+		if unit == "player" then
+			return wow.playerName
+		end
+	end
+	env.GetRealmName = function()
+		return wow.realmName
+	end
 	env.PlaySound = function(soundKitID)
 		table.insert(wow.sounds, soundKitID)
 	end
@@ -951,6 +959,8 @@ function fakes.NewWoW(options)
 	local wow = {
 		env = NewSandboxEnv(),
 		frames = {},
+		playerName = options.playerName == nil and "Hero" or (options.playerName or nil),
+		realmName = options.realmName == nil and "PvP" or (options.realmName or nil),
 		items = {}, -- link -> GetItemStats result
 		guids = {}, -- guid -> link
 		totems = {}, -- slot -> { haveTotem, name, start, duration, icon, modRate, spellID }

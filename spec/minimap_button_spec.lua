@@ -24,6 +24,29 @@ describe("Minimap button", function()
 		assert.is_nil(button:GetName():find("%d$"))
 	end)
 
+	describe("visibility", function()
+		it("starts shown by default", function()
+			assert.is_true(button:IsShown())
+		end)
+
+		it("starts hidden when saved hidden in a previous session", function()
+			wow = fakes.NewWoW()
+			wow.env.StatsTrimmerDB = { minimap = { show = false } }
+			helpers.StartStatsTrimmer(wow)
+			assert.is_false(wow.env.StatsTrimmerMinimapButton:IsShown())
+		end)
+
+		it("shows and hides to match the saved setting", function()
+			ns.db.minimap.show = false
+			ns.UpdateMinimapButtonVisibility()
+			assert.is_false(button:IsShown())
+
+			ns.db.minimap.show = true
+			ns.UpdateMinimapButtonVisibility()
+			assert.is_true(button:IsShown())
+		end)
+	end)
+
 	describe("position", function()
 		-- Minimap is 140 wide, so the button sits 140 / 2 + 10 = 80 from its center
 		it("sits on the minimap's edge at the saved angle", function()

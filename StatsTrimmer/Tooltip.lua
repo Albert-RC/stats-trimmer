@@ -126,14 +126,14 @@ local function CanReplace(tooltip, text, prefix, tabKey)
 	if not PLAYER_TOOLTIPS[tooltip] and not IsBlizzardTooltip(tooltip) then
 		addonTooltips[tooltip] = true
 	end
-	return not IsShowingOriginal() and (ns.db == nil or ns.IsCompacting(ns.db, tabKey))
+	return not IsShowingOriginal() and (ns.charDb == nil or ns.IsCompacting(ns.charDb, tabKey))
 end
 
 -- Adds the compact lines in the chosen language. Each line uses the color the user picked for its kind; the
 -- original line color is the fallback. Wrap stays off (do not forward lineData.wrapText, which Blizzard sets on
 -- verbose paragraphs): compact lines widen the tooltip to fit on one line instead of wrapping.
 local function AddCompactLines(tooltip, lineData, lines)
-	local colors = ns.db and ns.db.colors or {}
+	local colors = ns.charDb and ns.charDb.colors or {}
 	local fallback = lineData.leftColor or NORMAL_FONT_COLOR
 	for _, line in ipairs(ns.InLanguage(lines)) do
 		local color = colors[line.kind]
@@ -164,7 +164,7 @@ local function ReplaceEquipLine(tooltip, lineData)
 		GetCreatureTypeName = GetCreatureTypeName,
 		GetStatName = ns.GetClientStatName,
 		FoldCase = ns.FoldCase,
-		splitSpellPower = ns.db and ns.db.splitSpellPower,
+		splitSpellPower = ns.charDb and ns.charDb.splitSpellPower,
 	}
 	local lines = ns.GetReplacement(text, stats, context)
 	if not lines then

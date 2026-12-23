@@ -1,11 +1,11 @@
--- Settings window, built from Blizzard templates: original-text key and language, then a tab for items' lines
--- (combat), one for food's, one for potions', elixirs' and flasks' (alchemy), one for scrolls' and other
--- consumables' (misc) and one for Shaman totems' (totems, SETTINGS_TABS). Each tab has a checkbox that turns its
--- lines on and off, a color per line kind, in collapsible sections, and a live preview that is a real
--- GameTooltip: a sample item, food, potion, consumable or totem. The combat tab also has the spell power split.
--- The color picker it opens gets a palette of Blizzard's class colors (ClassPalette.lua). Blizzard's own texts
--- (key names, RESET, COLORS, tab, stat and class names...) follow the language setting and switch on the spot;
--- the addon's own phrases are in English.
+-- Settings window, built from Blizzard templates: original-text key, language and minimap button visibility, then
+-- a tab for items' lines (combat), one for food's, one for potions', elixirs' and flasks' (alchemy), one for
+-- scrolls' and other consumables' (misc) and one for Shaman totems' (totems, SETTINGS_TABS). Each tab has a
+-- checkbox that turns its lines on and off, a color per line kind, in collapsible sections, and a live preview
+-- that is a real GameTooltip: a sample item, food, potion, consumable or totem. The combat tab also has the spell
+-- power split. The color picker it opens gets a palette of Blizzard's class colors (ClassPalette.lua). Blizzard's
+-- own texts (key names, RESET, COLORS, tab, stat and class names...) follow the language setting and switch on
+-- the spot; the addon's own phrases are in English.
 local _, ns = ...
 
 -- The window sizes itself to its texts, which depend on the language and the open sections (FitWindow). Its
@@ -33,7 +33,7 @@ local SCROLL_LEFT, SCROLL_TOP, SCROLL_BOTTOM, SCROLL_BAR_SPACE = 6, 32, 6, 26
 -- Panel header offsets, top rows vertical spacing, and dropdown widths
 local HEADER_LEFT, HEADER_TOP = 12, 10
 local KEY_ROW_TOP, HELP_GAP, LANGUAGE_GAP = 38, 8, 14
-local KEY_DROPDOWN_WIDTH, LANGUAGE_DROPDOWN_WIDTH = 110, 160
+local KEY_DROPDOWN_WIDTH, LANGUAGE_DROPDOWN_WIDTH, MINIMAP_CHECKBOX_GAP = 110, 160, 24
 -- The preview tooltip's offset below its panel's top, its margin inside the panel, and its frame level lift
 local PREVIEW_TOP, PREVIEW_MARGIN, PREVIEW_LEVEL_OFFSET = 34, 12, 10
 -- The first tab's offset from the window's bottom left, as Blizzard's inspect window has it
@@ -52,7 +52,7 @@ local SINGLE_PREVIEWS = {
 	{ tab = "alchemy", frameName = "StatsTrimmerAlchemyPreviewTooltip", title = "Sample Potion" },
 	{ tab = "misc", frameName = "StatsTrimmerMiscPreviewTooltip", title = "Sample Consumable" },
 }
-local frame, previewPanel, keyDropdown, tabTitle, compactCheckbox, splitCheckbox
+local frame, previewPanel, keyDropdown, minimapCheckbox, tabTitle, compactCheckbox, splitCheckbox
 local colorsPanel, colorRows, totemScrollFrame, totemScrollChild
 local swatches = {} -- kind key -> ColorSwatchTemplate button
 local rowParts = {} -- { kind, label, reset } of every color row, to size the colors panel
@@ -182,9 +182,10 @@ local function FillSinglePreview(spec, language, everything, lines)
 	end
 	for _, line in ipairs(lines) do
 		if kindTabs[line.owner] == spec.tab then
-			local hidden = (ns.db.splitSpellPower and line.kind == "spellPower") or IsCollapsed(kindGroups[line.owner])
+			local hidden = (ns.charDb.splitSpellPower and line.kind == "spellPower")
+				or IsCollapsed(kindGroups[line.owner])
 			if everything or not hidden then
-				local color = ns.db.colors[line.kind]
+				local color = ns.charDb.colors[line.kind]
 				tooltip:AddLine(line.text, color.r, color.g, color.b)
 			end
 		end
@@ -212,7 +213,7 @@ local function FillTotemCards(language, lines, allCards)
 	for _, line in ipairs(lines) do
 		local target = activeCards[line.sample]
 		if target then
-			local color = line.kind and ns.db.colors[line.kind] or NORMAL_FONT_COLOR
+			local color = line.kind and ns.charDb.colors[line.kind] or NORMAL_FONT_COLOR
 			target:AddLine(line.text, color.r, color.g, color.b)
 		end
 	end
@@ -344,7 +345,12 @@ local function FitWindow(previewPanelWidth, previewContentHeight)
 	compactCheckbox.Text:SetText(ns.SETTINGS_TABS[selectedTab].compactLabel)
 	local widestTopRow = math.max(
 		topRows.keyLabel:GetUnboundedStringWidth() + DROPDOWN_GAP + keyDropdown:GetWidth(),
-		topRows.languageLabel:GetUnboundedStringWidth() + DROPDOWN_GAP + topRows.languageDropdown:GetWidth(),
+		topRows.languageLabel:GetUnboundedStringWidth()
+			+ DROPDOWN_GAP
+			+ topRows.languageDropdown:GetWidth()
+			+ MINIMAP_CHECKBOX_GAP
+			+ minimapCheckbox:GetWidth()
+			+ minimapCheckbox.Text:GetUnboundedStringWidth(),
 		topRows.help:GetUnboundedStringWidth(),
 		compactCheckbox:GetWidth() + compactWidth,
 		splitCheckbox:GetWidth() + splitCheckbox.Text:GetUnboundedStringWidth()
@@ -388,13 +394,13 @@ end
 
 local function RefreshSwatches()
 	for kindKey, swatch in pairs(swatches) do
-		local color = ns.db.colors[kindKey]
+		local color = ns.charDb.colors[kindKey]
 		swatch:SetColorRGB(color.r, color.g, color.b)
 	end
 end
 
 local function ApplyColor(kindKey, r, g, b)
-	local color = ns.db.colors[kindKey]
+	local color = ns.charDb.colors[kindKey]
 	color.r, color.g, color.b = r, g, b
 	swatches[kindKey]:SetColorRGB(r, g, b)
 end
@@ -411,7 +417,7 @@ local function OpenColorPicker(kindKey)
 		expandedTotemElements[element] = true
 		RefreshPreview(true)
 	end
-	local color = ns.db.colors[kindKey]
+	local color = ns.charDb.colors[kindKey]
 	ColorPickerFrame:SetupColorPickerAndShow({
 		r = color.r,
 		g = color.g,
@@ -610,6 +616,14 @@ local function SetLanguage(language)
 	ns.RefreshTooltips()
 end
 
+-- A checkbox, with the addon's own English
+local function CreateCheckbox()
+	local checkbox = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+	checkbox:SetSize(CHECKBOX_SIZE, CHECKBOX_SIZE)
+	checkbox.Text:SetFontObject("GameFontNormal")
+	return checkbox
+end
+
 local function CreateLanguageRow(above)
 	local label, dropdown = CreateDropdownRow("Language", LANGUAGE_DROPDOWN_WIDTH)
 	label:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -LANGUAGE_GAP)
@@ -617,15 +631,15 @@ local function CreateLanguageRow(above)
 	MenuUtil.CreateRadioMenu(dropdown, function(language)
 		return ns.GetLanguage() == language
 	end, SetLanguage, unpack(LanguageOptions()))
-	return label
-end
 
--- A checkbox of the tab's settings, with the addon's own English
-local function CreateCheckbox()
-	local checkbox = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-	checkbox:SetSize(CHECKBOX_SIZE, CHECKBOX_SIZE)
-	checkbox.Text:SetFontObject("GameFontNormal")
-	return checkbox
+	minimapCheckbox = CreateCheckbox()
+	minimapCheckbox:SetPoint("LEFT", dropdown, "RIGHT", MINIMAP_CHECKBOX_GAP, 0)
+	minimapCheckbox.Text:SetText("Show minimap button")
+	minimapCheckbox:SetScript("OnClick", function(checkbox)
+		ns.db.minimap.show = checkbox:GetChecked()
+		ns.UpdateMinimapButtonVisibility()
+	end)
+	return label
 end
 
 -- Shows the selected tab's settings: its name, its checkbox's label and state, and the spell power split in the
@@ -634,8 +648,8 @@ local function ShowTabSettings()
 	local tab = ns.SETTINGS_TABS[selectedTab]
 	tabTitle:SetText(Text(tab.labelGlobal, tab.label))
 	compactCheckbox.Text:SetText(tab.compactLabel)
-	compactCheckbox:SetChecked(ns.IsCompacting(ns.db, tab.key))
-	splitCheckbox:SetChecked(ns.db.splitSpellPower)
+	compactCheckbox:SetChecked(ns.IsCompacting(ns.charDb, tab.key))
+	splitCheckbox:SetChecked(ns.charDb.splitSpellPower)
 	splitCheckbox:SetShown(tab.spellPowerSplit == true)
 end
 
@@ -660,7 +674,7 @@ local function CreateTabSettings()
 	compactCheckbox:SetPoint("TOPLEFT", SIDE_MARGIN + TAB_SETTINGS_LEFT - CHECKBOX_INSET, -TAB_CHECKBOXES_TOP)
 	-- The click has already toggled the box
 	compactCheckbox:SetScript("OnClick", function(checkbox)
-		ns.db.disabledTabs[ns.SETTINGS_TABS[selectedTab].key] = not checkbox:GetChecked() or nil
+		ns.charDb.disabledTabs[ns.SETTINGS_TABS[selectedTab].key] = not checkbox:GetChecked() or nil
 		ns.RefreshTooltips()
 	end)
 
@@ -668,7 +682,7 @@ local function CreateTabSettings()
 	splitCheckbox:SetPoint("TOPLEFT", compactCheckbox, "BOTTOMLEFT", 0, -CHECKBOX_GAP)
 	splitCheckbox.Text:SetText("Split spell power into spell damage and spell healing when both values are the same")
 	splitCheckbox:SetScript("OnClick", function(checkbox)
-		ns.db.splitSpellPower = checkbox:GetChecked()
+		ns.charDb.splitSpellPower = checkbox:GetChecked()
 		RefreshPreview()
 		ns.RefreshTooltips()
 	end)
@@ -817,6 +831,7 @@ local function CreateWindow()
 
 	frame:SetScript("OnShow", function()
 		PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
+		minimapCheckbox:SetChecked(ns.db.minimap.show)
 		RefreshSwatches()
 		ShowSelectedTab()
 	end)
@@ -841,6 +856,9 @@ local function CreateWindow()
 end
 
 function ns.ShowOptions()
+	if not ns.db or not ns.charDb then
+		return
+	end
 	if not frame then
 		CreateWindow()
 	end
