@@ -60,6 +60,19 @@ end
 -- Resolves (yards, value) from the remaining numbers without guessing: returns nil unless exactly one distinct
 -- valid assignment exists.
 local function Resolve(left, entry)
+	if entry.fixedRadius then
+		if entry.range then
+			if #left == 2 and IsValue(left[1], entry) and IsValue(left[2], entry) then
+				return entry.radius, math.min(left[1], left[2]) .. "-" .. math.max(left[1], left[2])
+			end
+			return nil
+		end
+		if #left == 1 and IsValue(left[1], entry) then
+			return entry.radius, left[1]
+		end
+		return nil
+	end
+
 	if entry.value ~= nil then
 		if #left == 1 and IsRadius(left[1], entry.radius) then
 			return left[1], entry.value
@@ -119,7 +132,10 @@ function ns.GetTotemReplacement(text, entry)
 	if entry.perSeconds then
 		value = RoundOneDecimal(value * 5 / entry.perSeconds)
 	end
-	local details = entry.minus and { minus = true } or nil
+	local details
+	if entry.minus or entry.noSign or entry.tickSeconds then
+		details = { minus = entry.minus, noSign = entry.noSign, seconds = entry.tickSeconds }
+	end
 	local benefit = StatLine(kind, value, entry.stat, false, details)
 	return BuildTotemLines(kind, benefit, entry, yards)
 end

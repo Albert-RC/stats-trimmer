@@ -87,10 +87,11 @@ describe("RoundOneDecimal", function()
 end)
 
 describe("FormatLine", function()
-	it("prefixes values with +, or - when minus is set", function()
+	it("prefixes values with +, - when minus is set, or no sign when noSign is set", function()
 		assert.are.equal("+10 spell damage", ns.FormatLine(10, false, "spell damage"))
 		assert.are.equal("+1% hit", ns.FormatLine(1, true, "hit"))
 		assert.are.equal("-30 physical damage", ns.FormatLine(30, false, "physical damage", true))
+		assert.are.equal("40-54 fire damage", ns.FormatLine("40-54", false, "fire damage", false, true))
 	end)
 end)
 
@@ -330,6 +331,13 @@ describe("MetaLine and AppendTotemLines", function()
 			{ text = "40 yd", meta = { yards = 40 } },
 			{ text = "12 sec", meta = { seconds = 12 } },
 		}, partyLines)
+
+		local offensiveLines = ns.AppendTotemLines({}, 5, nil, 20, nil, 55)
+		assert.are.same({
+			{ text = "5 health", meta = { health = 5 } },
+			{ text = "20 yd", meta = { yards = 20 } },
+			{ text = "55 sec", meta = { seconds = 55 } },
+		}, offensiveLines)
 	end)
 
 	it("builds all totem lines with an optional Windfury proc line", function()

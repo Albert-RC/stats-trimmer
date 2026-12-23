@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Searing Totem (`40-54 fire damage`, `5 health`, `20 yd`, `55 sec`) and Magma Totem (`73 fire damage (2 sec)`, `5 health`, `8 yd`, `20 sec`) get compact lines too, covering all 14 totem families (56 spells on build 1.60.1.70938) with Call of Flame and Spell Power scaling preserved. Both share the existing Fire damage color row in the Totems tab, with their own preview cards under Fire Totem (13 cards total).
+- Compact tooltip lines no longer inherit Blizzard's narrow paragraph wrapping, so tooltips widen to keep lines like `+246 poder de ataque cuerpo a cuerpo` on a single line.
+
 ## v0.8.0 (2026-12-04)
 
 - Shaman buff totem tooltips get compact lines too, covering all 12 buff totem families (46 spells on build 1.60.1.70938, including Forever's Mana Tide Totem Rank 4) across SpellBook, ActionBar, Totem Bar, Trainer, chat links and active totems: Strength of Earth (`+53 strength`), Stoneskin (`-30 physical damage`), Fire/Frost/Nature Resistance (`+60 fire resistance`), Flametongue (`+17-55 fire damage`), Healing Stream (`+27.5 HP5`), Mana Spring (`+25 MP5`), Mana Tide (`+483.3 MP5`), Grace of Air (`+89 agility`), Windwall (`-64 ranged damage`) and Windfury (`20%: +1 extra attacks` and `+246 melee attack power`). Each detail sits on its own line: benefit, totem health (`5 health`, `5 p. de salud` on Spanish clients), target (`Party` or `Raid`), range (`30 yd`) and duration (`5 min`, `12 sec`). Talent, set bonus and Spell Power scaling are preserved, and offensive, utility and talent-tree totems keep their original text.

@@ -611,11 +611,27 @@ ns.COLOR_KINDS = {
 		group = "totems",
 		element = "fire",
 		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
-		sample = {
-			"17-55",
-			titleGlobal = "TOTEM_FIRE_DAMAGE",
-			title = "Flametongue Totem",
-			totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
+		samples = {
+			{
+				"17-55",
+				titleGlobal = "TOTEM_FIRE_DAMAGE",
+				title = "Flametongue Totem",
+				totem = { health = 5, scope = "RAID", yards = 30, minutes = 5 },
+			},
+			{
+				"40-54",
+				titleGlobal = "TOTEM_SEARING",
+				title = "Searing Totem",
+				details = { noSign = true },
+				totem = { health = 5, yards = 20, seconds = 55 },
+			},
+			{
+				73,
+				titleGlobal = "TOTEM_MAGMA",
+				title = "Magma Totem",
+				details = { noSign = true, seconds = 2 },
+				totem = { health = 5, yards = 8, seconds = 20 },
+			},
 		},
 	},
 	{
@@ -720,27 +736,38 @@ ns.COLOR_KINDS = {
 	},
 }
 
--- The preview's compact line for a kind, in the same shape the rules produce, so ns.LocalizeLines can
--- turn it into the chosen language, or nil for a kind without a sample (totemParty, totemRaid). A kind without a
--- stat (MP5, HP5) keeps its name in every language.
-function ns.GetSampleLine(kind)
-	if not kind.sample then
-		return nil
+-- Every preview sample table for a kind: empty for scope-only totem kinds, one for most kinds, or several when
+-- multiple totem cards share one color row (totemFireDamage: Flametongue, Searing and Magma)
+function ns.GetKindSamples(kind)
+	if kind.samples then
+		return kind.samples
 	end
-	local value, name = unpack(kind.sample)
-	local stat = kind.sample.stat or kind.stat
-	name = name or ns.ENGLISH_NAMES[stat]
-	return ns.CompactLine(kind.key, value, name, stat and { stat }, kind.sample.percent, kind.sample.details)
+	return kind.sample and { kind.sample } or {}
 end
 
--- All preview lines for a kind: one for items and consumables, benefit lines + health/scope/range/duration for
--- totems, or empty for scope-only color kinds shown inside the totem cards
-function ns.GetSampleLines(kind)
-	local line = ns.GetSampleLine(kind)
+-- The preview's compact line for a kind (or one of its `samples`), in the same shape the rules produce, so
+-- ns.LocalizeLines can turn it into the chosen language, or nil for a kind without a sample (totemParty,
+-- totemRaid). A kind without a stat (MP5, HP5) keeps its name in every language.
+function ns.GetSampleLine(kind, sample)
+	sample = sample or ns.GetKindSamples(kind)[1]
+	if not sample then
+		return nil
+	end
+	local value, name = unpack(sample)
+	local stat = sample.stat or kind.stat
+	name = name or ns.ENGLISH_NAMES[stat]
+	return ns.CompactLine(kind.key, value, name, stat and { stat }, sample.percent, sample.details)
+end
+
+-- All preview lines for a kind (or one of its `samples`): one for items and consumables, benefit lines +
+-- health/[scope/]range/duration for totems, or empty for scope-only color kinds shown inside the totem cards
+function ns.GetSampleLines(kind, sample)
+	sample = sample or ns.GetKindSamples(kind)[1]
+	local line = ns.GetSampleLine(kind, sample)
 	if not line then
 		return {}
 	end
-	local totem = kind.sample.totem
+	local totem = sample.totem
 	if not totem then
 		return { line }
 	end

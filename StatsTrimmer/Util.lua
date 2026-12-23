@@ -117,11 +117,13 @@ function ns.RoundOneDecimal(value)
 end
 
 -- A compact line's text, in English or with the client's stat name: "+10 spell damage", "+1% golpe",
--- "-30 physical damage". Always "+" unless `minus` is set: the line shows what the item or totem adds to the
--- stat (or subtracts, for damage reduction totems), like Blizzard's item comparison. The "up to" of the
--- original wording is how much of it each spell gets, not the stat itself.
-function ns.FormatLine(value, percent, name, minus)
-	return ("%s%s%s %s"):format(minus and "-" or "+", value, percent and "%" or "", name)
+-- "-30 physical damage", "40-54 fire damage". Always "+" unless `minus` or `noSign` is set: the line shows what
+-- the item or totem adds to the stat (or subtracts, for damage reduction totems, or deals without a sign, for
+-- offensive totems), like Blizzard's item comparison. The "up to" of the original wording is how much of it each
+-- spell gets, not the stat itself.
+function ns.FormatLine(value, percent, name, minus, noSign)
+	local sign = noSign and "" or (minus and "-" or "+")
+	return ("%s%s%s %s"):format(sign, value, percent and "%" or "", name)
 end
 
 -- The words of a consumable or totem line's details in the addon's own English, by the name of Blizzard's (see
@@ -250,7 +252,9 @@ end
 -- Assembles a compact line's text from its value, name and already-formatted details (" (24 s)" or "").
 -- Used by both ns.CompactLine (English details) and ns.LocalizeLines (localized details).
 function ns.BuildLineText(value, percent, name, details, detailsText)
-	return ns.FormatPrefix(details) .. ns.FormatLine(value, percent, name, details and details.minus) .. detailsText
+	return ns.FormatPrefix(details)
+		.. ns.FormatLine(value, percent, name, details and details.minus, details and details.noSign)
+		.. detailsText
 end
 
 -- A compact line. `text` is the English line; `value`, `percent`, `details` and the stat keys in `stats` let
@@ -290,12 +294,15 @@ function ns.MetaLine(kind, meta)
 	}
 end
 
--- Appends a totem's health, scope (colored with totemRaid / totemParty), range and duration as separate lines;
--- health, range and duration keep Blizzard's default spell color (kind = nil).
+-- Appends a totem's health, optional scope (colored with totemRaid / totemParty for buff totems; omitted for
+-- offensive totems), range and duration as separate lines; health, range and duration keep Blizzard's default
+-- spell color (kind = nil).
 function ns.AppendTotemLines(lines, health, scope, yards, minutes, seconds)
-	local scopeKind = scope == "RAID" and "totemRaid" or "totemParty"
 	table.insert(lines, ns.MetaLine(nil, { health = health }))
-	table.insert(lines, ns.MetaLine(scopeKind, { scope = scope }))
+	if scope then
+		local scopeKind = scope == "RAID" and "totemRaid" or "totemParty"
+		table.insert(lines, ns.MetaLine(scopeKind, { scope = scope }))
+	end
 	table.insert(lines, ns.MetaLine(nil, { yards = yards }))
 	table.insert(lines, ns.MetaLine(nil, { minutes = minutes, seconds = seconds }))
 	return lines

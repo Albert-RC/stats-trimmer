@@ -186,10 +186,43 @@ describe("update-totems.ps1", function()
 		}, ns.TOTEMS[8512])
 	end)
 
-	it("leaves out offensive, utility and non-Shaman spells", function()
-		-- Not 3599 (Searing Totem), 8143 (Tremor Totem) or 10015 (Blacksmith Hammer)
+	it("writes Searing Totem with range, noSign, fixedRadius and no maxValue because Spell Power scales it", function()
+		-- Attack spell 3606 (Effect 2, base 10, variance 0.2, SchoolMask 4 Fire, RangeIndex 3 -> 20 yd), 30 sec
+		assert.are.same({
+			stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+			numbers = { 5, 30, 20 },
+			health = 5,
+			radius = 20,
+			fixedRadius = true,
+			seconds = 30,
+			minValue = 9,
+			range = true,
+			noSign = true,
+		}, ns.TOTEMS[3599])
+	end)
+
+	it(
+		"writes Magma Totem with tickSeconds, noSign, fixedRadius and no maxValue because Spell Power scales it",
+		function()
+			-- Damage spell 8187 (Effect 2, base 20, radius 8 yd, SchoolMask 4 Fire), tick spell 8188 (2000ms), 20 sec
+			assert.are.same({
+				stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+				numbers = { 5, 20, 8, 2 },
+				health = 5,
+				radius = 8,
+				fixedRadius = true,
+				seconds = 20,
+				minValue = 20,
+				tickSeconds = 2,
+				noSign = true,
+			}, ns.TOTEMS[8190])
+		end
+	)
+
+	it("leaves out utility and non-Shaman spells", function()
+		-- Not 8143 (Tremor Totem) or 10015 (Blacksmith Hammer)
 		assert.are.same(
-			{ 5394, 5675, 8071, 8075, 8181, 8184, 8227, 8512, 8835, 10595, 15107, 16190, 1325256 },
+			{ 3599, 5394, 5675, 8071, 8075, 8181, 8184, 8190, 8227, 8512, 8835, 10595, 15107, 16190, 1325256 },
 			Spells(ns.TOTEMS)
 		)
 	end)

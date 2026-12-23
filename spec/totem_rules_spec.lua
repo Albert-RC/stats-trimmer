@@ -25,14 +25,13 @@ local function L(kind, text)
 end
 
 local function Totem(kind, benefit, scope, yards, duration)
-	local scopeKind = scope == "Raid" and "totemRaid" or "totemParty"
-	return {
-		L(kind, benefit),
-		L(nil, "5 health"),
-		L(scopeKind, scope),
-		L(nil, (yards or 30) .. " yd"),
-		L(nil, duration or "5 min"),
-	}
+	local lines = { L(kind, benefit), L(nil, "5 health") }
+	if scope then
+		table.insert(lines, L(scope == "Raid" and "totemRaid" or "totemParty", scope))
+	end
+	table.insert(lines, L(nil, (yards or 30) .. " yd"))
+	table.insert(lines, L(nil, duration or "5 min"))
+	return lines
 end
 
 local function Windfury(ap, yards)
@@ -189,6 +188,33 @@ describe("totem families", function()
 		assert.are.same(Windfury(246), Replace(r3De, 10614))
 	end)
 
+	it("compacts Searing Totem ranks 1 and 6 without a sign or scope (enUS, esES, deDE)", function()
+		local r1Es = "Invoca un Tótem abrasador con 5 p. de salud durante 30 s que ataca repetidamente al enemigo "
+			.. "que esté en un radio de 20 metros causando 9 a 11 p. de daño de Fuego."
+		local r6En = "Summons a Searing Totem with 5 health at your feet for 55 sec that repeatedly attacks an enemy "
+			.. "within 20 yards for 40 to 54 Fire damage."
+		local r6De = "Beschwört für 55 Sek. ein Totem der Verbrennung mit 5 Gesundheit zu Euren Füßen, das wiederholt "
+			.. "einen Gegner innerhalb von 20 Metern angreift und 40 bis 54 Feuerschaden verursacht."
+		assert.are.same(Totem("totemFireDamage", "9-11 fire damage", nil, 20, "30 sec"), Replace(r1Es, 3599))
+		assert.are.same(Totem("totemFireDamage", "40-54 fire damage", nil, 20, "55 sec"), Replace(r6En, 10438))
+		assert.are.same(Totem("totemFireDamage", "40-54 fire damage", nil, 20, "55 sec"), Replace(r6De, 10438))
+	end)
+
+	it(
+		"compacts Magma Totem ranks 1 and 4 with its 2 sec tick period and no sign or scope (enUS, esES, deDE)",
+		function()
+			local r1Es = "Invoca un Tótem de magma con 5 p. de salud que causa 20 p. de daño de Fuego a las criaturas "
+				.. "que estén en un radio de 8 metros cada 2 segundos. Dura 20 s."
+			local r4En = "Summons a Magma Totem with 5 health at the feet of the caster for 20 sec that causes 73 Fire "
+				.. "damage to creatures within 8 yards every 2 seconds."
+			local r4De = "Beschwört für 20 Sek. ein Totem der glühenden Magma mit 5 Gesundheit zu Füßen des Zaubernden, "
+				.. "das Kreaturen innerhalb von 8 Metern alle 2 Sek. 73 Feuerschaden zufügt."
+			assert.are.same(Totem("totemFireDamage", "20 fire damage (2 sec)", nil, 8, "20 sec"), Replace(r1Es, 8190))
+			assert.are.same(Totem("totemFireDamage", "73 fire damage (2 sec)", nil, 8, "20 sec"), Replace(r4En, 10587))
+			assert.are.same(Totem("totemFireDamage", "73 fire damage (2 sec)", nil, 8, "20 sec"), Replace(r4De, 10587))
+		end
+	)
+
 	it("strips plural escapes and joins comma and dot thousands separators", function()
 		local comma = "Summons a Healing Stream Totem with 5 health at the feet of the caster for 5 |4min:min; that "
 			.. "heals group members within 30 yards for 1,200 every 2 |4sec:sec;."
@@ -255,6 +281,13 @@ describe("dynamic modifiers", function()
 		assert.are.same(Totem("totemFireResistance", "+30 fire resistance", "Raid", 40), Replace(resR1_40, 8184))
 		assert.are.same(Totem("totemFireResistance", "+30 fire resistance", "Raid", 50), Replace(resR1_50, 8184))
 		assert.are.same(Totem("totemFireDamage", "+17-55 fire damage", "Raid", 50), Replace(ft50, 16387))
+	end)
+
+	it("accepts Call of Flame and Spell Power scaling on Searing and Magma Totems", function()
+		local searingSp = "5 health, 55 sec, 20 yards, 75 to 92 Fire damage."
+		local magmaSp = "5 health, 20 sec, 8 yards, 128 Fire damage every 2 seconds."
+		assert.are.same(Totem("totemFireDamage", "75-92 fire damage", nil, 20, "55 sec"), Replace(searingSp, 10438))
+		assert.are.same(Totem("totemFireDamage", "128 fire damage (2 sec)", nil, 8, "20 sec"), Replace(magmaSp, 10587))
 	end)
 end)
 
@@ -470,13 +503,54 @@ describe("non-guessing safety", function()
 		}
 		assert.is_nil(Replace("5 health, 5 min, 30 yards, 10 spirit.", nil, custom))
 	end)
+
+	it(
+		"keeps offensive fire totems' text when fixed numbers are missing, count is wrong or damage is below minValue",
+		function()
+			local searing = {
+				stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+				numbers = { 5, 30, 20 },
+				health = 5,
+				radius = 20,
+				fixedRadius = true,
+				seconds = 30,
+				minValue = 9,
+				range = true,
+				noSign = true,
+			}
+			local magma = {
+				stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+				numbers = { 5, 20, 8, 2 },
+				health = 5,
+				radius = 8,
+				fixedRadius = true,
+				seconds = 20,
+				minValue = 20,
+				tickSeconds = 2,
+				noSign = true,
+			}
+			assert.is_nil(Replace("5 health, 30 sec, 25 yards, 9 to 11 damage.", nil, searing))
+			assert.is_nil(Replace("5 health, 30 sec, 20 yards, 10 damage.", nil, searing))
+			assert.is_nil(Replace("5 health, 30 sec, 20 yards, 9 to 11 and 12 damage.", nil, searing))
+			assert.is_nil(Replace("5 health, 30 sec, 20 yards, 8 to 11 damage.", nil, searing))
+
+			assert.is_nil(Replace("5 health, 20 sec, 10 yards, 20 damage every 2 sec.", nil, magma))
+			assert.is_nil(Replace("5 health, 20 sec, 8 yards, 20 damage every 3 sec.", nil, magma))
+			assert.is_nil(Replace("5 health, 20 sec, 8 yards, 20 and 30 damage every 2 sec.", nil, magma))
+			assert.is_nil(Replace("5 health, 20 sec, 8 yards, 19 damage every 2 sec.", nil, magma))
+		end
+	)
 end)
 
 describe("totem data", function()
-	it("describes all 46 Shaman buff totem spells, so losing one shows up", function()
+	it("describes all 56 Shaman buff and offensive fire totem spells, so losing one shows up", function()
 		local expected = {
+			3599,
 			5394,
 			5675,
+			6363,
+			6364,
+			6365,
 			6375,
 			6377,
 			8071,
@@ -487,6 +561,7 @@ describe("totem data", function()
 			8161,
 			8181,
 			8184,
+			8190,
 			8227,
 			8249,
 			8512,
@@ -494,6 +569,8 @@ describe("totem data", function()
 			10406,
 			10407,
 			10408,
+			10437,
+			10438,
 			10442,
 			10462,
 			10463,
@@ -505,6 +582,9 @@ describe("totem data", function()
 			10526,
 			10537,
 			10538,
+			10585,
+			10586,
+			10587,
 			10595,
 			10600,
 			10601,
@@ -527,13 +607,13 @@ describe("totem data", function()
 			table.insert(spells, spellID)
 		end
 		table.sort(spells)
-		assert.are.equal(46, #spells)
+		assert.are.equal(56, #spells)
 		assert.are.same(expected, spells)
 	end)
 
-	it("leaves out offensive and utility totems", function()
-		-- Searing, Tremor, Grounding, Fire Nova, Earthbind
-		for _, spellID in ipairs({ 3599, 8143, 8177, 1535, 2484 }) do
+	it("leaves out utility totems", function()
+		-- Earthbind, Stoneclaw, Sentry, Tremor, Poison/Disease Cleansing, Grounding, Decoy
+		for _, spellID in ipairs({ 2484, 5730, 6495, 8143, 8166, 8170, 8177, 425874 }) do
 			assert.is_nil(ns.TOTEMS[spellID])
 		end
 	end)
@@ -552,10 +632,12 @@ describe("totem data", function()
 		end
 		for spellID, entry in pairs(ns.TOTEMS) do
 			local numbers = { unpack(entry.numbers) }
-			table.insert(numbers, entry.radius)
+			if not entry.fixedRadius then
+				table.insert(numbers, entry.radius)
+			end
 			if entry.range then
 				table.insert(numbers, entry.minValue)
-				table.insert(numbers, entry.maxValue)
+				table.insert(numbers, entry.maxValue or (entry.minValue + 2))
 			elseif entry.value == nil then
 				table.insert(numbers, entry.minValue)
 			end
@@ -603,6 +685,8 @@ describe("totem lines in each language", function()
 	local TIDE_TEXT = "5 health, 12 sec, 30 yards, 290 every 3 seconds."
 	local WF_TEXT = "5 health, 30 yards, 20% chance, 1 extra attack, 246 melee attack power, 5 min."
 	local FT_TEXT = "5 health, 30 yards, 17 to 55 Fire damage, 5 min."
+	local SEARING_TEXT = "5 health, 55 sec, 20 yards, 40 to 54 Fire damage."
+	local MAGMA_TEXT = "5 health, 20 sec, 8 yards, 73 Fire damage every 2 seconds."
 
 	it("translates totem lines into esES (client and explicit)", function()
 		local loaded = LoadLocalization("esES")
@@ -638,6 +722,14 @@ describe("totem lines in each language", function()
 			{ "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
 			Localized(loaded, 16387, FT_TEXT, "esES")
 		)
+		assert.are.same(
+			{ "40-54 daño de fuego", "5 p. de salud", "20 m", "55 s" },
+			Localized(loaded, 10438, SEARING_TEXT, "esES")
+		)
+		assert.are.same(
+			{ "73 daño de fuego (2 s)", "5 p. de salud", "8 m", "20 s" },
+			Localized(loaded, 10587, MAGMA_TEXT, "esES")
+		)
 	end)
 
 	it("translates totem lines into enUS", function()
@@ -654,6 +746,14 @@ describe("totem lines in each language", function()
 			"30 yd",
 			"5 min",
 		}, Localized(loaded, 10614, WF_TEXT, "enUS"))
+		assert.are.same(
+			{ "40-54 fire damage", "5 health", "20 yd", "55 sec" },
+			Localized(loaded, 10438, SEARING_TEXT, "enUS")
+		)
+		assert.are.same(
+			{ "73 fire damage (2 sec)", "5 health", "8 yd", "20 sec" },
+			Localized(loaded, 10587, MAGMA_TEXT, "enUS")
+		)
 	end)
 
 	it("translates totem lines into deDE, keeping Blizzard's capitals", function()
@@ -674,6 +774,10 @@ describe("totem lines in each language", function()
 			"30 m",
 			"5 Min.",
 		}, Localized(loaded, 10614, WF_TEXT, "deDE"))
+		assert.are.same(
+			{ "73 Feuerschaden (2 Sek.)", "5 Gesundheit", "8 m", "20 Sek." },
+			Localized(loaded, 10587, MAGMA_TEXT, "deDE")
+		)
 	end)
 
 	it("translates totem lines into frFR, stripping SPELL_RANGE's trailing dot", function()
