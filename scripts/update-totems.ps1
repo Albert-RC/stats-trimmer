@@ -35,10 +35,11 @@ $tableColumns = [ordered]@{
 	SpellTotems = @("SpellID", "RequiredTotemCategoryID_0", "RequiredTotemCategoryID_1")
 	SpellName = @("ID", "Name_lang")
 	Spell = @("ID", "NameSubtext_lang", "Description_lang")
-	SpellEffect = @("SpellID", "EffectIndex", "DifficultyID", "Effect", "EffectBasePointsF", "EffectAura", "EffectAuraPeriod", "EffectMiscValue_0", "EffectRadiusIndex_0", "EffectRadiusIndex_1")
-	SpellMisc = @("SpellID", "DifficultyID", "DurationIndex")
+	SpellEffect = @("SpellID", "EffectIndex", "DifficultyID", "Effect", "EffectBasePointsF", "Variance", "EffectAura", "EffectAuraPeriod", "EffectMiscValue_0", "EffectRadiusIndex_0", "EffectRadiusIndex_1")
+	SpellMisc = @("SpellID", "DifficultyID", "DurationIndex", "RangeIndex", "SchoolMask")
 	SpellDuration = @("ID", "Duration")
 	SpellRadius = @("ID", "Radius")
+	SpellRange = @("ID", "RangeMax_0")
 	SpellDescriptionVariables = @("ID", "Variables")
 	SpellXDescriptionVariables = @("SpellID", "SpellDescriptionVariablesID")
 }
@@ -63,6 +64,11 @@ $resistanceMiscKeys = @{
 	"4" = "RESISTANCE2_NAME"  # Fire
 	"8" = "RESISTANCE3_NAME"  # Nature
 	"16" = "RESISTANCE4_NAME" # Frost
+}
+
+# Offensive damage totem (Effect 2) SchoolMask -> GlobalString damage key
+$damageSchoolKeys = @{
+	"4" = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT" # Fire (Searing, Magma)
 }
 
 # Forever talent multipliers for non-variable totems (Improved Weapon Totems comes from SpellDescriptionVariables):
@@ -98,7 +104,29 @@ try {
 	}
 
 	$spellEffects = Read-SpellEffects $tables
-	$durations = Read-SpellDurations $tables
+
+	$durationsByIndex = @{}
+	foreach ($row in Read-Table $tables "SpellDuration") {
+		$durationsByIndex[$row.ID] = [int]$row.Duration
+	}
+	$rangesByIndex = @{}
+	foreach ($row in Read-Table $tables "SpellRange") {
+		$rangesByIndex[$row.ID] = [double]$row.RangeMax_0
+	}
+	$durations = @{}
+	$spellRanges = @{}
+	$spellSchools = @{}
+	foreach ($row in Read-Table $tables "SpellMisc") {
+		if ($row.DifficultyID -eq "0") {
+			if ($durationsByIndex.ContainsKey($row.DurationIndex)) {
+				$durations[$row.SpellID] = $durationsByIndex[$row.DurationIndex]
+			}
+			if ($rangesByIndex.ContainsKey($row.RangeIndex)) {
+				$spellRanges[$row.SpellID] = $rangesByIndex[$row.RangeIndex]
+			}
+			$spellSchools[$row.SpellID] = $row.SchoolMask
+		}
+	}
 
 	$radiiByIndex = @{}
 	foreach ($row in Read-Table $tables "SpellRadius") {
@@ -163,6 +191,25 @@ function Get-EffectRadius($effect) {
 		}
 	}
 	throw [SkipSpell]::new("spell $($effect.SpellID) has no integer radius")
+}
+
+function Get-SpellRange([string]$spell) {
+	if ($spellRanges.ContainsKey($spell)) {
+		$range = $spellRanges[$spell]
+		if ($range -gt 0 -and $range -eq [math]::Floor($range)) {
+			return [int]$range
+		}
+	}
+	throw [SkipSpell]::new("spell $spell has no integer range")
+}
+
+function Get-DamageSchoolStat([string]$spell) {
+	$school = $spellSchools[$spell]
+	$stat = if ($school) { $damageSchoolKeys[$school] } else { $null }
+	if (-not $stat) {
+		throw [SkipSpell]::new("unsupported damage school $school on spell $spell")
+	}
+	return $stat
 }
 
 # The totem's duration in minutes or seconds, as the client writes it for $d or ${$d-1}
@@ -242,22 +289,101 @@ function Convert-Totem([string]$spell) {
 	}
 	$duration = Resolve-TotemDuration $spell $text
 
-	$radiusMatches = @([regex]::Matches($text, '\$(\d+)a1\b'))
+	# Strip the tokens common to every totem (health and duration)
+	$baseResidual = $text.Replace($duration.token, "")
+	$baseResidual = [regex]::Replace($baseResidual, '\$s1\b', '')
+
+	$radiusMatches = @([regex]::Matches($baseResidual, '\$(\d+)a1\b'))
+	if ($radiusMatches.Count -eq 0) {
+		# Single-target offensive fire totem (Searing Totem): range $<id>r and damage $<id>s1
+		$rangeMatches = @([regex]::Matches($baseResidual, '\$(\d+)r\b'))
+		if ($rangeMatches.Count -ne 1) {
+			throw [SkipSpell]::new("no area aura radius reference (`$<id>a1) or attack range (`$<id>r)")
+		}
+		$attackSpell = $rangeMatches[0].Groups[1].Value
+		$attackEffect = Get-Effect $spellEffects $attackSpell 1
+		if ($attackEffect.Effect -ne "2") {
+			throw [SkipSpell]::new("not a school damage attack (effect $($attackEffect.Effect))")
+		}
+		$stat = Get-DamageSchoolStat $attackSpell
+		$range = Get-SpellRange $attackSpell
+		$damageToken = "\`$$attackSpell" + 's1\b'
+		if ($baseResidual -notmatch $damageToken) {
+			throw [SkipSpell]::new("description lacks `$$attackSpell" + "s1")
+		}
+		$rest = [regex]::Replace($baseResidual, "\`$$attackSpell" + 'r\b', '')
+		$rest = [regex]::Replace($rest, $damageToken, '')
+		Assert-NoExtraTokens $rest
+
+		$base = Get-BasePoints $attackEffect
+		$variance = [double]$attackEffect.Variance
+		if ($variance -le 0) {
+			throw [SkipSpell]::new("attack spell $attackSpell has no damage variance")
+		}
+		$minDamage = [int][math]::Floor([math]::Round($base * (1.0 - $variance / 2.0), 6))
+		$entry = [ordered]@{
+			stat = $stat
+			numbers = @($health, $duration.number, $range)
+			health = $health
+			radius = $range
+			fixedRadius = $true
+		}
+		$entry[$duration.unit] = $duration.number
+		$entry.minValue = $minDamage
+		$entry.range = $true
+		$entry.noSign = $true
+		return $entry
+	}
 	if ($radiusMatches.Count -ne 1) {
-		throw [SkipSpell]::new("no area aura radius reference (`$<id>a1)")
+		throw [SkipSpell]::new("multiple area aura radius references (`$<id>a1)")
 	}
 	$auraSpell = $radiusMatches[0].Groups[1].Value
 	$auraEffect = Get-Effect $spellEffects $auraSpell 1
+	$residual = [regex]::Replace($baseResidual, "\`$$auraSpell" + 'a1\b', '')
+
+	# Periodic AoE offensive fire totem (Magma Totem): Effect 2 damage $<id>s1 with radius $<id>a1 and tick $<tickId>t1
+	if ($auraEffect.Effect -eq "2") {
+		$stat = Get-DamageSchoolStat $auraSpell
+		$radius = Get-EffectRadius $auraEffect
+		$tickMatches = @([regex]::Matches($residual, '\$(\d+)t1\b'))
+		if ($tickMatches.Count -ne 1) {
+			throw [SkipSpell]::new("periodic damage totem lacks tick period (`$<id>t1)")
+		}
+		$tickSpell = $tickMatches[0].Groups[1].Value
+		$tickEffect = Get-Effect $spellEffects $tickSpell 1
+		$periodMilliseconds = [int]$tickEffect.EffectAuraPeriod
+		if ($periodMilliseconds -le 0 -or $periodMilliseconds % 1000 -ne 0) {
+			throw [SkipSpell]::new("tick spell $tickSpell has period $periodMilliseconds ms")
+		}
+		$tickSeconds = [int]($periodMilliseconds / 1000)
+		$damageToken = "\`$$auraSpell" + 's1\b'
+		if ($residual -notmatch $damageToken) {
+			throw [SkipSpell]::new("description lacks `$$auraSpell" + "s1")
+		}
+		$rest = [regex]::Replace($residual, $damageToken, '')
+		$rest = [regex]::Replace($rest, "\`$$tickSpell" + 't1\b', '')
+		Assert-NoExtraTokens $rest
+
+		$base = Get-BasePoints $auraEffect
+		$entry = [ordered]@{
+			stat = $stat
+			numbers = @($health, $duration.number, $radius, $tickSeconds)
+			health = $health
+			radius = $radius
+			fixedRadius = $true
+		}
+		$entry[$duration.unit] = $duration.number
+		$entry.minValue = $base
+		$entry.tickSeconds = $tickSeconds
+		$entry.noSign = $true
+		return $entry
+	}
+
 	$scope = $effectScopes[$auraEffect.Effect]
 	if (-not $scope) {
 		throw [SkipSpell]::new("not a party or raid buff aura (effect $($auraEffect.Effect))")
 	}
 	$radius = Get-EffectRadius $auraEffect
-
-	# Strip the tokens common to every buff totem (health, duration, radius)
-	$residual = $text.Replace($duration.token, "")
-	$residual = [regex]::Replace($residual, '\$s1\b', '')
-	$residual = [regex]::Replace($residual, "\`$$auraSpell" + 'a1\b', '')
 
 	# Checks that what is left of the description is these variables of the aura spell ("s1" for $8076s1) and
 	# nothing else
@@ -428,16 +554,19 @@ $lines.Add("local _, ns = ...")
 $lines.Add("")
 $lines.Add("-- Shaman totem spell (the spellID of its tooltip) -> what its description shows:")
 $lines.Add("--   stat          GlobalString key for the stat name, or `"HP5`" / `"MP5`"")
-$lines.Add("--   scope         `"PARTY`" or `"RAID`" (from the area aura's Effect 35 or 65)")
-$lines.Add("--   numbers       fixed numbers the description shows (health, duration, and any fixed stat, period or proc numbers)")
+$lines.Add("--   scope         `"PARTY`" or `"RAID`" for buff totems (from area aura Effect 35 or 65), omitted for offensive totems")
+$lines.Add("--   numbers       fixed numbers the description shows (health, duration, and any fixed stat, radius, period or proc numbers)")
 $lines.Add("--   health        totem health points (from the summon effect's base points)")
-$lines.Add("--   radius        base area radius in yards (talents and set bonuses may raise it in the tooltip)")
+$lines.Add("--   radius        base area radius or attack range in yards (fixed when fixedRadius is set; buff totems may raise it)")
+$lines.Add("--   fixedRadius   true when radius is a fixed number in numbers (offensive totems)")
 $lines.Add("--   minutes       duration in minutes, or seconds when under a minute")
 $lines.Add("--   value         fixed stat value, when talents don't change it")
-$lines.Add("--   minValue      lowest stat value the tooltip can show (unbuffed); maxValue is the highest (nil when Spell Power scales it)")
+$lines.Add("--   minValue      lowest stat/damage value the tooltip can show (unbuffed); maxValue is the highest (nil when Spell Power scales it)")
 $lines.Add("--   minus         true for damage-taken reductions")
-$lines.Add("--   perSeconds    tick period in seconds for periodic health/mana totems")
-$lines.Add("--   range         true for Flametongue's weapon-speed damage range (`"X to Y`")")
+$lines.Add('--   noSign        true for offensive damage lines shown without "+"')
+$lines.Add("--   perSeconds    tick period in seconds for periodic health/mana totems (converted to HP5/MP5)")
+$lines.Add("--   tickSeconds   tick period in seconds kept as `" (N sec)`" for periodic damage totems (Magma)")
+$lines.Add("--   range         true for `"X to Y`" damage ranges (Flametongue, Searing)")
 $lines.Add("--   procChance    proc chance percentage for Windfury")
 $lines.Add("--   extraAttacks  extra attacks granted by Windfury")
 $lines.Add("ns.TOTEMS = {")

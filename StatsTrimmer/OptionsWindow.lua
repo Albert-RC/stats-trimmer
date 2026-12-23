@@ -155,8 +155,10 @@ local function GetSampleLines(language)
 	if not sampleLines[language] then
 		local lines = {}
 		for _, kind in ipairs(ns.COLOR_KINDS) do
-			for _, line in ipairs(ns.InLanguage(ns.GetSampleLines(kind), language)) do
-				table.insert(lines, { kind = line.kind, text = line.text, owner = kind.key })
+			for _, sample in ipairs(ns.GetKindSamples(kind)) do
+				for _, line in ipairs(ns.InLanguage(ns.GetSampleLines(kind, sample), language)) do
+					table.insert(lines, { kind = line.kind, text = line.text, owner = kind.key, sample = sample })
+				end
 			end
 		end
 		sampleLines[language] = lines
@@ -200,15 +202,15 @@ local function FillTotemCards(language, lines, allCards)
 	for _, group in ipairs(totemGroups) do
 		if allCards or expandedTotemElements[group.element.key] then
 			for _, card in ipairs(group.cards) do
-				local sample = card.kind.sample
+				local sample = card.sample
 				card.tooltip:SetOwner(totemScrollChild, "ANCHOR_NONE")
 				card.tooltip:AddLine(Text(sample.titleGlobal, sample.title, language), 1, 1, 1)
-				activeCards[card.kind.key] = card.tooltip
+				activeCards[sample] = card.tooltip
 			end
 		end
 	end
 	for _, line in ipairs(lines) do
-		local target = activeCards[line.owner]
+		local target = activeCards[line.sample]
 		if target then
 			local color = line.kind and ns.db.colors[line.kind] or NORMAL_FONT_COLOR
 			target:AddLine(line.text, color.r, color.g, color.b)
@@ -735,7 +737,7 @@ local function CreatePreviewPanel()
 		for _, kind in ipairs(ns.COLOR_KINDS) do
 			if kind.element == element.key then
 				totemElementByKey[kind.key] = element.key
-				if kind.sample then
+				for _, sample in ipairs(ns.GetKindSamples(kind)) do
 					totemIndex = totemIndex + 1
 					local tooltip = CreateFrame(
 						"GameTooltip",
@@ -744,7 +746,7 @@ local function CreatePreviewPanel()
 						"GameTooltipTemplate"
 					)
 					StylePreviewTooltip(tooltip, previewPanel)
-					table.insert(cards, { kind = kind, tooltip = tooltip })
+					table.insert(cards, { kind = kind, sample = sample, tooltip = tooltip })
 				end
 			end
 		end

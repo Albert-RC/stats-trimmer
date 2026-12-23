@@ -4,19 +4,34 @@ local _, ns = ...
 
 -- Shaman totem spell (the spellID of its tooltip) -> what its description shows:
 --   stat          GlobalString key for the stat name, or "HP5" / "MP5"
---   scope         "PARTY" or "RAID" (from the area aura's Effect 35 or 65)
---   numbers       fixed numbers the description shows (health, duration, and any fixed stat, period or proc numbers)
+--   scope         "PARTY" or "RAID" for buff totems (from area aura Effect 35 or 65), omitted for offensive totems
+--   numbers       fixed numbers the description shows (health, duration, and any fixed stat, radius, period or proc numbers)
 --   health        totem health points (from the summon effect's base points)
---   radius        base area radius in yards (talents and set bonuses may raise it in the tooltip)
+--   radius        base area radius or attack range in yards (fixed when fixedRadius is set; buff totems may raise it)
+--   fixedRadius   true when radius is a fixed number in numbers (offensive totems)
 --   minutes       duration in minutes, or seconds when under a minute
 --   value         fixed stat value, when talents don't change it
---   minValue      lowest stat value the tooltip can show (unbuffed); maxValue is the highest (nil when Spell Power scales it)
+--   minValue      lowest stat/damage value the tooltip can show (unbuffed); maxValue is the highest (nil when Spell Power scales it)
 --   minus         true for damage-taken reductions
---   perSeconds    tick period in seconds for periodic health/mana totems
---   range         true for Flametongue's weapon-speed damage range ("X to Y")
+--   noSign        true for offensive damage lines shown without "+"
+--   perSeconds    tick period in seconds for periodic health/mana totems (converted to HP5/MP5)
+--   tickSeconds   tick period in seconds kept as " (N sec)" for periodic damage totems (Magma)
+--   range         true for "X to Y" damage ranges (Flametongue, Searing)
 --   procChance    proc chance percentage for Windfury
 --   extraAttacks  extra attacks granted by Windfury
 ns.TOTEMS = {
+	-- Searing Totem (Rank 1)
+	[3599] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 30, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 30,
+		minValue = 9,
+		range = true,
+		noSign = true,
+	},
 	-- Healing Stream Totem (Rank 1)
 	[5394] = {
 		stat = "HP5",
@@ -39,6 +54,42 @@ ns.TOTEMS = {
 		minValue = 4,
 		maxValue = 5,
 		perSeconds = 2,
+	},
+	-- Searing Totem (Rank 2)
+	[6363] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 35, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 35,
+		minValue = 13,
+		range = true,
+		noSign = true,
+	},
+	-- Searing Totem (Rank 3)
+	[6364] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 40, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 40,
+		minValue = 19,
+		range = true,
+		noSign = true,
+	},
+	-- Searing Totem (Rank 4)
+	[6365] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 45, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 45,
+		minValue = 26,
+		range = true,
+		noSign = true,
 	},
 	-- Healing Stream Totem (Rank 2)
 	[6375] = {
@@ -151,6 +202,18 @@ ns.TOTEMS = {
 		minutes = 5,
 		value = 30,
 	},
+	-- Magma Totem (Rank 1)
+	[8190] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 20, 8, 2 },
+		health = 5,
+		radius = 8,
+		fixedRadius = true,
+		seconds = 20,
+		minValue = 20,
+		tickSeconds = 2,
+		noSign = true,
+	},
 	-- Flametongue Totem (Rank 1)
 	[8227] = {
 		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
@@ -234,6 +297,30 @@ ns.TOTEMS = {
 		minValue = 30,
 		maxValue = 36,
 		minus = true,
+	},
+	-- Searing Totem (Rank 5)
+	[10437] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 50, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 50,
+		minValue = 33,
+		range = true,
+		noSign = true,
+	},
+	-- Searing Totem (Rank 6)
+	[10438] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 55, 20 },
+		health = 5,
+		radius = 20,
+		fixedRadius = true,
+		seconds = 55,
+		minValue = 40,
+		range = true,
+		noSign = true,
 	},
 	-- Strength of Earth Totem (Rank 4)
 	[10442] = {
@@ -355,6 +442,42 @@ ns.TOTEMS = {
 		radius = 30,
 		minutes = 5,
 		value = 60,
+	},
+	-- Magma Totem (Rank 2)
+	[10585] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 20, 8, 2 },
+		health = 5,
+		radius = 8,
+		fixedRadius = true,
+		seconds = 20,
+		minValue = 35,
+		tickSeconds = 2,
+		noSign = true,
+	},
+	-- Magma Totem (Rank 3)
+	[10586] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 20, 8, 2 },
+		health = 5,
+		radius = 8,
+		fixedRadius = true,
+		seconds = 20,
+		minValue = 52,
+		tickSeconds = 2,
+		noSign = true,
+	},
+	-- Magma Totem (Rank 4)
+	[10587] = {
+		stat = "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT",
+		numbers = { 5, 20, 8, 2 },
+		health = 5,
+		radius = 8,
+		fixedRadius = true,
+		seconds = 20,
+		minValue = 73,
+		tickSeconds = 2,
+		noSign = true,
 	},
 	-- Nature Resistance Totem (Rank 1)
 	[10595] = {

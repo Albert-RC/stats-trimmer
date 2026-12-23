@@ -1,6 +1,6 @@
 # Stats Trimmer
 
-Item tooltips spell out their bonuses as full sentences. Stats Trimmer trims those green **Equip:** lines down to short stat lines, so you can compare gear at a glance, and does the same for the **Use:** lines of food and drink, flasks, elixirs, potions, scrolls and other consumables, as well as Shaman buff totem tooltips.
+Item tooltips spell out their bonuses as full sentences. Stats Trimmer trims those green **Equip:** lines down to short stat lines, so you can compare gear at a glance, and does the same for the **Use:** lines of food and drink, flasks, elixirs, potions, scrolls and other consumables, as well as Shaman totem tooltips.
 
 ```
 Equip: Increases damage and healing done by magical spells and effects by up to 2.
@@ -20,7 +20,7 @@ Each line shows what the item adds, as in the game's own item comparison. The or
 - **Compact food and drink lines:** what a food restores and how long it takes, its Well Fed buff, and the experience bonus.
 - **Compact flask, elixir and potion lines:** what each one adds and how long it lasts.
 - **Compact scroll and other consumable lines:** stat scrolls, the Blasted Lands' R.O.I.D.S. and the like, and Rumsey Rum, which still says it gets you drunk.
-- **Compact Shaman buff totem tooltips:** benefit, totem health, target (Party/Raid), range and duration on separate lines, with talent and Spell Power bonuses preserved.
+- **Compact Shaman totem tooltips:** benefit or damage, totem health, target (Party/Raid), range and duration on separate lines, with talent and Spell Power bonuses preserved.
 - **Any client language.** Lines are recognized through the game's own data, not English text. The compact lines use the game's own stat names, in your client's language or another one you pick.
 - **Original text on demand.** Hold **Ctrl** over an item or totem to see the original lines. You can switch the key to Alt or Shift.
 - **Your colors.** Pick a color for each kind of line, or one of the game's class colors, and see it live in a preview tooltip. Item and consumable lines start in the usual equip green, and totems start in Blizzard's spell yellow, so nothing changes until you want it to.
@@ -62,9 +62,9 @@ And for scrolls and other consumables:
 
 And for Shaman totems:
 
-- Buff totems across all four elements: Strength of Earth, Stoneskin, Fire/Frost/Nature Resistance, Flametongue, Healing Stream, Mana Spring, Mana Tide, Grace of Air, Windwall and Windfury
-- Each detail on its own line: benefit (`+53 strength`, `-30 physical damage`, `+27.5 HP5`, `+483.3 MP5`, `+17-55 fire damage`, or `20%: +1 extra attacks` and `+246 melee attack power`), totem health (`5 health`), target (`Party` or `Raid`), range (`30 yd`) and duration (`5 min`, `12 sec`)
-- Offensive and utility totems (Searing, Magma, Fire Nova, Tremor, Grounding, Earthbind, Stoneclaw, etc.) keep their original text.
+- All 12 buff totem families across the four elements (Strength of Earth, Stoneskin, Fire/Frost/Nature Resistance, Flametongue, Healing Stream, Mana Spring, Mana Tide, Grace of Air, Windwall and Windfury), plus Searing Totem and Magma Totem
+- Each detail on its own line: benefit or damage (`+53 strength`, `-30 physical damage`, `+27.5 HP5`, `+483.3 MP5`, `+17-55 fire damage`, `40-54 fire damage`, `73 fire damage (2 sec)`, or `20%: +1 extra attacks` and `+246 melee attack power`), totem health (`5 health`), target (`Party` or `Raid`, for buff totems), range (`30 yd`, `20 yd`, `8 yd`) and duration (`5 min`, `55 sec`, `20 sec`, `12 sec`)
+- Utility totems and Fire Nova Totem (Tremor, Grounding, Earthbind, Stoneclaw, Poison/Disease Cleansing, Sentry, etc.) keep their original text.
 
 ## Settings
 
@@ -73,7 +73,7 @@ Click the minimap button, or go to **Options > AddOns > Stats Trimmer**.
 - **Show original text while holding:** Ctrl (default), Alt or Shift. Keep in mind that Shift also compares items.
 - **Language:** your client's language (default), or English, German, Spanish, Mexican Spanish, French, Italian or Portuguese, without restarting the game. Russian, Korean and Chinese clients offer only English besides their own, since their fonts may lack accented letters. It changes the compact lines (`+10 spell damage`, `+10 daño con hechizos`…) and the game's texts in this window. MP5 and HP5 read the same in every language.
 
-The rest is in five tabs, **Combat** for items' lines, **Food & Drink** for food's, **Alchemy** for flasks', elixirs' and potions', **Miscellaneous** for scrolls and other consumables, and **Totems** for Shaman buff totems:
+The rest is in five tabs, **Combat** for items' lines, **Food & Drink** for food's, **Alchemy** for flasks', elixirs' and potions', **Miscellaneous** for scrolls and other consumables, and **Totems** for Shaman totems:
 
 - **Compact equip lines**, **Compact food and drink lines**, **Compact flask, elixir and potion lines**, **Compact scroll and other consumable lines**, **Compact totem lines:** on by default, one in each tab. Clear one to keep those lines in the game's own text, for example if you only want the food lines compacted.
 - **Split spell power into spell damage and spell healing when both values are the same** (Combat): off by default. Spell power that adds damage and healing shows as one line, `+26 spell power`, like the game's item comparison; with this on, it shows as `+26 spell damage` and `+26 spell healing`.

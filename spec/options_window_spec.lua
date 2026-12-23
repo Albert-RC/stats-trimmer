@@ -97,11 +97,14 @@ describe("Settings window", function()
 		local indexes = { combat = 3, food = 1, alchemy = 1, misc = 1, totems = 0 }
 		for _, kind in ipairs(ns.COLOR_KINDS) do
 			local tab = KindTab(kind)
-			if tab ~= "totems" or kind.sample then
+			local firstTotem = indexes.totems + 1
+			if tab == "totems" then
+				indexes.totems = indexes.totems + #ns.GetKindSamples(kind)
+			else
 				indexes[tab] = indexes[tab] + 1
 			end
 			if kind.key == key then
-				return tab == "totems" and LineColor(TotemTooltip(indexes.totems), 2)
+				return tab == "totems" and LineColor(TotemTooltip(firstTotem), 2)
 					or LineColor(PreviewTooltip(tab), indexes[tab])
 			end
 		end
@@ -215,7 +218,7 @@ describe("Settings window", function()
 			for _, title in ipairs({ "Tótem de Tierra", "Tótem de Fuego", "Tótem de Agua", "Tótem de Aire" }) do
 				assert.is_false(PreviewAccordionHeader(title):IsShown())
 			end
-			for index = 1, 11 do
+			for index = 1, 13 do
 				assert.is_false(TotemTooltip(index):IsShown())
 			end
 			assert.are.same({
@@ -362,11 +365,25 @@ describe("Settings window", function()
 			for pos, key in ipairs(orderedKinds.misc) do
 				assert.are.same({ key, expectedColors[key] }, { key, LineColor(PreviewTooltip("misc"), 1 + pos) })
 			end
-			for card = 1, 11 do
-				local key = orderedKinds.totems[card]
+			local totemCardKinds = {
+				"totemStrength",
+				"totemPhysicalDamage",
+				"totemFrostResistance",
+				"totemFireDamage",
+				"totemFireDamage",
+				"totemFireDamage",
+				"totemFireResistance",
+				"totemHp5",
+				"totemMp5",
+				"totemAgility",
+				"totemNatureResistance",
+				"totemRangedDamage",
+				"totemWindfury",
+			}
+			for card, key in ipairs(totemCardKinds) do
 				assert.are.same({ key, expectedColors[key] }, { key, LineColor(TotemTooltip(card), 2) })
 			end
-			assert.are.same(expectedColors.totemWindfury, LineColor(TotemTooltip(11), 3))
+			assert.are.same(expectedColors.totemWindfury, LineColor(TotemTooltip(13), 3))
 			assert.are.same(expectedColors.totemRaid, LineColor(TotemTooltip(1), 4))
 			assert.are.same(expectedColors.totemParty, LineColor(TotemTooltip(2), 4))
 		end)
@@ -444,7 +461,7 @@ describe("Settings window", function()
 				ShowTab("totems")
 			end)
 
-			it("shows all 11 totem cards with their titles, benefits, health, scope, range and duration", function()
+			it("shows all 13 totem cards with their titles, benefits, health, scope, range and duration", function()
 				assert.are.same(
 					{ "Tótem Fuerza de la tierra", "+53 fuerza", "5 p. de salud", "Banda", "30 m", "5 min" },
 					TotemCardTexts(1)
@@ -465,6 +482,14 @@ describe("Settings window", function()
 					{ "Tótem lengua de Fuego", "+17-55 daño de fuego", "5 p. de salud", "Banda", "30 m", "5 min" },
 					TotemCardTexts(4)
 				)
+				assert.are.same(
+					{ "Tótem abrasador", "40-54 daño de fuego", "5 p. de salud", "20 m", "55 s" },
+					TotemCardTexts(5)
+				)
+				assert.are.same(
+					{ "Tótem de magma", "73 daño de fuego (2 s)", "5 p. de salud", "8 m", "20 s" },
+					TotemCardTexts(6)
+				)
 				assert.are.same({
 					"Tótem de Resistencia al Fuego",
 					"+60 resistencia a fuego",
@@ -472,18 +497,18 @@ describe("Settings window", function()
 					"Banda",
 					"30 m",
 					"5 min",
-				}, TotemCardTexts(5))
+				}, TotemCardTexts(7))
 				assert.are.same(
 					{ "Tótem Corriente de sanación", "+27.5 HP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
-					TotemCardTexts(6)
+					TotemCardTexts(8)
 				)
 				assert.are.same(
 					{ "Tótem Fuente de maná", "+25 MP5", "5 p. de salud", "Grupo", "30 m", "5 min" },
-					TotemCardTexts(7)
+					TotemCardTexts(9)
 				)
 				assert.are.same(
 					{ "Tótem gracia del aire", "+89 agilidad", "5 p. de salud", "Banda", "30 m", "5 min" },
-					TotemCardTexts(8)
+					TotemCardTexts(10)
 				)
 				assert.are.same({
 					"Tótem de resistencia a la naturaleza",
@@ -492,10 +517,10 @@ describe("Settings window", function()
 					"Banda",
 					"30 m",
 					"5 min",
-				}, TotemCardTexts(9))
+				}, TotemCardTexts(11))
 				assert.are.same(
 					{ "Tótem muro de viento", "-64 daño a distancia", "5 p. de salud", "Grupo", "30 m", "5 min" },
-					TotemCardTexts(10)
+					TotemCardTexts(12)
 				)
 				assert.are.same({
 					"Tótem Viento Furioso",
@@ -505,7 +530,7 @@ describe("Settings window", function()
 					"Banda",
 					"30 m",
 					"5 min",
-				}, TotemCardTexts(11))
+				}, TotemCardTexts(13))
 			end)
 
 			it("starts with Earth expanded and Fire, Water and Air collapsed", function()
@@ -514,7 +539,7 @@ describe("Settings window", function()
 				assert.is_true(PreviewAccordionHeader("Tótem de Agua").collapsed)
 				assert.is_true(PreviewAccordionHeader("Tótem de Aire").collapsed)
 				assert.is_true(TotemTooltip(1):IsShown() and TotemTooltip(2):IsShown())
-				for index = 3, 11 do
+				for index = 3, 13 do
 					assert.is_false(TotemTooltip(index):IsShown())
 				end
 			end)
@@ -526,7 +551,7 @@ describe("Settings window", function()
 				assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
 				assert.is_false(PreviewAccordionHeader("Tótem de Aire").collapsed)
 				assert.is_true(TotemTooltip(1):IsShown() and TotemTooltip(2):IsShown())
-				for index = 8, 11 do
+				for index = 10, 13 do
 					assert.is_true(TotemTooltip(index):IsShown())
 				end
 				assert.is_true(scrollChild:GetHeight() > heightOneOpen)
@@ -537,14 +562,24 @@ describe("Settings window", function()
 				assert.is_true(PreviewAccordionHeader("Tótem de Tierra").collapsed)
 				assert.is_false(PreviewAccordionHeader("Tótem de Aire").collapsed)
 				assert.is_false(TotemTooltip(1):IsShown())
-				assert.is_true(TotemTooltip(8):IsShown())
+				assert.is_true(TotemTooltip(10):IsShown())
 			end)
 
-			it("opens a totem's element group when its swatch is clicked", function()
+			it("opens a totem's element group when its swatch is clicked and updates shared cards live", function()
 				fakes.Fire(Swatch("totemFireDamage"), "OnClick")
 				assert.is_false(PreviewAccordionHeader("Tótem de Fuego").collapsed)
 				assert.is_false(PreviewAccordionHeader("Tótem de Tierra").collapsed)
-				assert.is_true(TotemTooltip(3):IsShown() and TotemTooltip(4):IsShown())
+				for index = 3, 6 do
+					assert.is_true(TotemTooltip(index):IsShown())
+				end
+				wow.colorPicker.rgb = { 1, 0.3, 0.1 }
+				wow.colorPicker.info.swatchFunc()
+				local orange = { r = 1, g = 0.3, b = 0.1 }
+				assert.are.same(GOLD, LineColor(TotemTooltip(3), 2))
+				for index = 4, 6 do
+					assert.are.same(orange, LineColor(TotemTooltip(index), 2))
+					assert.are.same(GOLD, LineColor(TotemTooltip(index), 3))
+				end
 				wow.env.ColorPickerFrame:Hide()
 			end)
 
@@ -560,9 +595,9 @@ describe("Settings window", function()
 				assert.are.same(cyan, PreviewColor("totemRaid"))
 				assert.are.same(GOLD, PreviewColor("totemStrength"))
 				-- Collapsed Air cards aren't rebuilt on every picker move, and pick up the color when expanded
-				assert.are.same(GOLD, LineColor(TotemTooltip(11), 5))
+				assert.are.same(GOLD, LineColor(TotemTooltip(13), 5))
 				fakes.Fire(PreviewAccordionHeader("Tótem de Aire"), "OnClick", "LeftButton")
-				assert.are.same(cyan, LineColor(TotemTooltip(11), 5))
+				assert.are.same(cyan, LineColor(TotemTooltip(13), 5))
 				wow.env.ColorPickerFrame:Hide()
 
 				fakes.Fire(PreviewAccordionHeader("Tótem de Tierra"), "OnClick", "LeftButton")
@@ -573,9 +608,9 @@ describe("Settings window", function()
 				local pink = { r = 0.9, g = 0.3, b = 0.7 }
 				assert.are.same(pink, PreviewColor("totemParty"))
 				assert.are.same(GOLD, PreviewColor("totemPhysicalDamage"))
-				assert.are.same(GOLD, LineColor(TotemTooltip(6), 4))
+				assert.are.same(GOLD, LineColor(TotemTooltip(8), 4))
 				fakes.Fire(PreviewAccordionHeader("Tótem de Agua"), "OnClick", "LeftButton")
-				assert.are.same(pink, LineColor(TotemTooltip(6), 4))
+				assert.are.same(pink, LineColor(TotemTooltip(8), 4))
 				wow.env.ColorPickerFrame:Hide()
 			end)
 
@@ -584,11 +619,11 @@ describe("Settings window", function()
 				wow.colorPicker.rgb = { 0.8, 0.1, 0.8 }
 				wow.colorPicker.info.swatchFunc()
 				local magenta = { r = 0.8, g = 0.1, b = 0.8 }
-				assert.are.same(magenta, LineColor(TotemTooltip(8), 2))
-				assert.are.same(GOLD, LineColor(TotemTooltip(8), 3))
-				assert.are.same(GOLD, LineColor(TotemTooltip(8), 4))
-				assert.are.same(GOLD, LineColor(TotemTooltip(8), 5))
-				assert.are.same(GOLD, LineColor(TotemTooltip(8), 6))
+				assert.are.same(magenta, LineColor(TotemTooltip(10), 2))
+				assert.are.same(GOLD, LineColor(TotemTooltip(10), 3))
+				assert.are.same(GOLD, LineColor(TotemTooltip(10), 4))
+				assert.are.same(GOLD, LineColor(TotemTooltip(10), 5))
+				assert.are.same(GOLD, LineColor(TotemTooltip(10), 6))
 				wow.env.ColorPickerFrame:Hide()
 			end)
 
@@ -604,6 +639,14 @@ describe("Settings window", function()
 					{ "Flametongue Totem", "+17-55 fire damage", "5 health", "Raid", "30 yd", "5 min" },
 					TotemCardTexts(4)
 				)
+				assert.are.same(
+					{ "Searing Totem", "40-54 fire damage", "5 health", "20 yd", "55 sec" },
+					TotemCardTexts(5)
+				)
+				assert.are.same(
+					{ "Magma Totem", "73 fire damage (2 sec)", "5 health", "8 yd", "20 sec" },
+					TotemCardTexts(6)
+				)
 				assert.are.same({
 					"Windfury Totem",
 					"20%: +1 extra attacks",
@@ -612,7 +655,7 @@ describe("Settings window", function()
 					"Raid",
 					"30 yd",
 					"5 min",
-				}, TotemCardTexts(11))
+				}, TotemCardTexts(13))
 			end)
 
 			it("keeps Blizzard's capitals on accordion headers and totem cards in German", function()
@@ -622,6 +665,10 @@ describe("Settings window", function()
 					{ "Totem der Erdstärke", "+53 Stärke", "5 Gesundheit", "Schlachtzug", "30 m", "5 Min." },
 					TotemCardTexts(1)
 				)
+				assert.are.same(
+					{ "Totem der glühenden Magma", "73 Feuerschaden (2 Sek.)", "5 Gesundheit", "8 m", "20 Sek." },
+					TotemCardTexts(6)
+				)
 				assert.are.same({
 					"Totem des Windzorns",
 					"20%: +1 Zusatzangriffe",
@@ -630,12 +677,12 @@ describe("Settings window", function()
 					"Schlachtzug",
 					"30 m",
 					"5 Min.",
-				}, TotemCardTexts(11))
+				}, TotemCardTexts(13))
 			end)
 
 			it("falls back to English titles in Italian for totems absent from Forever's Italian DB", function()
 				LanguageMenu().setSelected("itIT")
-				assert.are.equal("Grace of Air Totem", TotemCardTexts(8)[1])
+				assert.are.equal("Grace of Air Totem", TotemCardTexts(10)[1])
 			end)
 		end)
 
@@ -1064,13 +1111,13 @@ describe("Settings window", function()
 
 		-- The preview panel's width: the window's, without the colors panel, the window's sides (12 each) and
 		-- the gap between the panels (8). All single preview tooltips need a margin of 12 on each side, and all
-		-- 11 totem cards need to fit inside their scroll child (inset 6 left, 26 right for the scroll bar).
+		-- 13 totem cards need to fit inside their scroll child (inset 6 left, 26 right for the scroll bar).
 		local function PreviewFits()
 			local room = Window():GetWidth() - ColorsPanel():GetWidth() - 2 * 12 - 8
 			local item, food = wow.env.StatsTrimmerPreviewTooltip, wow.env.StatsTrimmerFoodPreviewTooltip
 			local alchemy, misc = wow.env.StatsTrimmerAlchemyPreviewTooltip, wow.env.StatsTrimmerMiscPreviewTooltip
 			local needed = math.max(item:GetWidth(), food:GetWidth(), alchemy:GetWidth(), misc:GetWidth()) + 2 * 12
-			for index = 1, 11 do
+			for index = 1, 13 do
 				needed = math.max(needed, TotemTooltip(index):GetWidth() + 6 + 26)
 			end
 			return needed <= room
@@ -1448,7 +1495,7 @@ describe("Settings window", function()
 				"Рейд",
 				"30 м",
 				"5 мин",
-			}, TotemCardTexts(11))
+			}, TotemCardTexts(13))
 		end)
 	end)
 

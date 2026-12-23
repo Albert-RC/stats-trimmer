@@ -134,10 +134,12 @@ describe("DEFAULTS", function()
 		end
 		for _, entry in pairs(full.TOTEMS) do
 			local numbers = { unpack(entry.numbers) }
-			table.insert(numbers, entry.radius)
+			if not entry.fixedRadius then
+				table.insert(numbers, entry.radius)
+			end
 			if entry.range then
 				table.insert(numbers, entry.minValue)
-				table.insert(numbers, entry.maxValue)
+				table.insert(numbers, entry.maxValue or (entry.minValue + 2))
 			elseif entry.value == nil then
 				table.insert(numbers, entry.minValue)
 			end
@@ -151,13 +153,31 @@ describe("DEFAULTS", function()
 		end
 		assert.are.same(configured, produced)
 	end)
+
 	it("returns nil from GetSampleLine for kinds without a sample (totemParty, totemRaid)", function()
 		for _, kind in ipairs(ns.COLOR_KINDS) do
-			if not kind.sample then
+			if #ns.GetKindSamples(kind) == 0 then
 				assert.is_nil(ns.GetSampleLine(kind))
 				assert.are.same({}, ns.GetSampleLines(kind))
 			end
 		end
+	end)
+
+	it("returns all three Fire damage totem samples for totemFireDamage", function()
+		local fireKind
+		for _, kind in ipairs(ns.COLOR_KINDS) do
+			if kind.key == "totemFireDamage" then
+				fireKind = kind
+				break
+			end
+		end
+		local samples = ns.GetKindSamples(fireKind)
+		assert.are.equal(3, #samples)
+		local lines = {}
+		for _, sample in ipairs(samples) do
+			table.insert(lines, ns.GetSampleLine(fireKind, sample).text)
+		end
+		assert.are.same({ "+17-55 fire damage", "40-54 fire damage", "73 fire damage (2 sec)" }, lines)
 	end)
 end)
 
