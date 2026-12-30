@@ -253,6 +253,17 @@ try {
 		$parameters = With $localeParameters @{ From = $from; Output = (Join-Path $work "English.lua") }
 		Assert-Refused (Invoke-Generator "update-locales.ps1" $parameters) "itIT's texts are all the English ones"
 	}
+	Test-Case "update-locales.ps1 refuses a non-Latin client missing KILL_EXPERIENCE or whose spell texts are all English" {
+		$from = Copy-Fixtures "locales"
+		Edit-Csv "$from/Spell-ruRU.csv" { param($rows) $rows | Where-Object { $_.ID -ne "1243969" } }
+		$parameters = With $localeParameters @{ From = $from; Output = (Join-Path $work "IncompleteRu.lua") }
+		Assert-Refused (Invoke-Generator "update-locales.ps1" $parameters) "ruRU looks incomplete: missing KILL_EXPERIENCE"
+
+		$from = Copy-Fixtures "locales"
+		Copy-Item -Force "$from/Spell-enUS.csv" "$from/Spell-ruRU.csv"
+		$parameters = With $localeParameters @{ From = $from; Output = (Join-Path $work "EnglishRu.lua") }
+		Assert-Refused (Invoke-Generator "update-locales.ps1" $parameters) "ruRU's texts are all the English ones"
+	}
 	Test-Case "update-locales.ps1 keeps the file when a string it had would go, unless told it is expected" {
 		$from = Copy-Fixtures "locales"
 		Edit-Csv "$from/GlobalStrings-frFR.csv" { param($rows) $rows | Where-Object { $_.BaseTag -ne "ITEM_MOD_HIT_RATING_SHORT" } }

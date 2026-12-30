@@ -1507,9 +1507,15 @@ describe("Settings window", function()
 			assert.is_true(HasText("Бой"))
 			assert.is_true(HasText("Тотемы"))
 			assert.are.equal("+10 урон от заклинаний", PreviewTexts()[3 + KindIndex("spellDamage")])
-			assert.are.same(
-				{ "Sample Food", "+530 здоровье (24 сек)" },
-				{ unpack(PreviewTexts("food"), 1, 2) }
+			assert.are.same({
+				"Sample Food",
+				"+530 здоровье (24 сек)",
+				"+803 мана (24 сек)",
+				"+5% опыта, получаемого за убийство противников",
+			}, { unpack(PreviewTexts("food"), 1, 4) })
+			assert.are.equal(
+				"+15 к выносливости (15 мин) и жуткое опьянение!",
+				PreviewTexts("misc")[4]
 			)
 			assert.is_not_nil(PreviewAccordionHeader("Тотем земли"))
 			assert.are.same({
