@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.1 (2026-12-30)
 
 - Food's kill experience bonus (`+5% опыта, получаемого за убийство противников`) and Rumsey Rum / Gordok Green Grog's drunk phrase (`+10 к выносливости (15 мин) и жуткое опьянение!`) now show in the client's language on Russian, Korean and Chinese clients instead of falling back to English.
 
