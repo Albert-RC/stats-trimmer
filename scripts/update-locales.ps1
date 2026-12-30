@@ -32,8 +32,10 @@ if (-not $Build) {
 }
 
 # Languages with the Latin alphabet, which every client's font can show. Other clients get their own
-# language from the game itself.
+# language from the game itself, except the two spell-description phrases bundled in ns.CLIENT_LOCALE_STRINGS.
 $locales = @("enUS", "deDE", "esES", "esMX", "frFR", "itIT", "ptBR")
+# Non-Latin client locales: only KILL_EXPERIENCE and DRUNK are bundled, since no client API gives them as words
+$clientOnlyLocales = @("ruRU", "koKR", "zhCN", "zhTW")
 # Interface texts and the words of consumable and totem lines, besides every ITEM_MOD_*_SHORT stat name
 $uiKeys = @(
 	"CTRL_KEY", "ALT_KEY", "SHIFT_KEY", "RESET", "PREVIEW", "COLORS", "ITEM_BIND_ON_EQUIP",
@@ -134,20 +136,54 @@ function Get-SpellNames([string]$locale, [string[]]$ids) {
 	return $names
 }
 
+# KILL_EXPERIENCE and DRUNK from Spell's localized descriptions for $locale (only the ones that match)
+function Get-SpellTexts([string]$locale) {
+	$texts = @{}
+	$spellRows = Read-Table $tables "Spell" $locale
+	$experience = $spellRows | Where-Object { $_.ID -eq $experienceSpell } | Select-Object -First 1
+	if ($experience -and $experience.AuraDescription_lang) {
+		$aura = ($experience.AuraDescription_lang -replace '\s+', ' ').Trim().TrimEnd('.', '。').Trim()
+		# ruRU starts with the verb ("Повышает количество ..., на $w1%"); zhCN/zhTW have no spaces ("...提高$w1%");
+		# the Latin locales and koKR end with two words around "$w1%" ("increased by", "um erhöht", "만큼 증가")
+		if ($aura -match '^Повышает количество (.+),\s*на \$w1%$' -or $aura -match '^(.+)提高\$w1%$') {
+			$texts["KILL_EXPERIENCE"] = $Matches[1]
+		}
+		else {
+			$without = ($aura -replace '\$w1\s*%', '' -replace '\s+', ' ').Trim()
+			if ($without -match '^(.+\S) \S+ \S+$') {
+				$texts["KILL_EXPERIENCE"] = $Matches[1]
+			}
+		}
+	}
+	$drunk = $spellRows | Where-Object { $_.ID -eq $drunkSpell } | Select-Object -First 1
+	# What follows its last variable, without the punctuation that ends the duration ("$d.", "$d,", "$d，") or
+	# Korean's duration postposition ("$d 동안 ")
+	if ($drunk -and ($drunk.Description_lang -replace '\s+', ' ') -match '^.*\$[a-z]\d*[\s.,，]*(?:동안\s+)?(\S.*?)\s*$') {
+		$texts["DRUNK"] = $Matches[1]
+	}
+	return $texts
+}
+
 # The strings each language had in the file this run replaces, as "<locale> <name>" ("deDE RESET")
 function Get-PreviousStrings([string]$file) {
 	if (-not (Test-Path -LiteralPath $file)) {
 		return
 	}
+	$inStrings = $false
 	$locale = $null
 	foreach ($line in Get-Content -LiteralPath $file -Encoding utf8) {
-		if ($line -match '^ns\.LOCALE_CLASS_NAMES') {
-			break
+		if ($line -match '^ns\.(LOCALE_STRINGS|CLIENT_LOCALE_STRINGS) = \{$') {
+			$inStrings = $true
+			$locale = $null
 		}
-		if ($line -match '^\t(\w+) = \{$') {
+		elseif ($line -match '^\}$') {
+			$inStrings = $false
+			$locale = $null
+		}
+		elseif ($inStrings -and $line -match '^\t(\w+) = \{$') {
 			$locale = $Matches[1]
 		}
-		elseif ($locale -and $line -match '^\t\t(\w+) = ') {
+		elseif ($inStrings -and $locale -and $line -match '^\t\t(\w+) = ') {
 			"$locale $($Matches[1])"
 		}
 	}
@@ -163,6 +199,7 @@ function ConvertTo-LuaFields($strings, [string]$indent) {
 $tables = Open-TableSource $From $Build $tableColumns $LocaleBuilds
 try {
 	$stringsByLocale = [ordered]@{}
+	$clientStringsByLocale = [ordered]@{}
 	$classesByLocale = [ordered]@{}
 	foreach ($locale in $locales) {
 		$names = Get-ClassNames $locale
@@ -186,16 +223,8 @@ try {
 				$strings[$key] = $spellName
 			}
 		}
-		$spellRows = Read-Table $tables "Spell" $locale
-		$experience = $spellRows | Where-Object { $_.ID -eq $experienceSpell } | Select-Object -First 1
-		$aura = if ($experience) { $experience.AuraDescription_lang -replace '\$w1\s*%', '' -replace '\s+', ' ' }
-		if ($aura -and $aura.Trim().TrimEnd('.').Trim() -match '^(.+\S) \S+ \S+$') {
-			$strings["KILL_EXPERIENCE"] = $Matches[1]
-		}
-		$drunk = $spellRows | Where-Object { $_.ID -eq $drunkSpell } | Select-Object -First 1
-		# What follows its last variable, without the punctuation that ends the duration ("$d.", "$d,")
-		if ($drunk -and ($drunk.Description_lang -replace '\s+', ' ') -match '^.*\$[a-z]\d*[\s.,]*(\S.*?)\s*$') {
-			$strings["DRUNK"] = $Matches[1]
+		foreach ($entry in (Get-SpellTexts $locale).GetEnumerator()) {
+			$strings[$entry.Key] = $entry.Value
 		}
 
 		$statCount = @($strings.Keys | Where-Object { $_ -like "ITEM_MOD_*" }).Count
@@ -217,17 +246,28 @@ try {
 		$stringsByLocale[$locale] = $strings
 	}
 
+	foreach ($locale in $clientOnlyLocales) {
+		$texts = Get-SpellTexts $locale
+		$missing = @("KILL_EXPERIENCE", "DRUNK" | Where-Object { -not $texts.ContainsKey($_) })
+		if ($missing.Count -gt 0) {
+			throw "$locale looks incomplete: missing $($missing -join ', ')"
+		}
+		$clientStringsByLocale[$locale] = $texts
+	}
+
 	# A language whose every text is the English one isn't that language: wago.tools gave English instead.
 	# Checked after every locale is loaded so this doesn't depend on enUS coming first in $locales.
 	$english = $stringsByLocale["enUS"]
-	foreach ($locale in $locales) {
-		if ($locale -ne "enUS") {
-			$strings = $stringsByLocale[$locale]
-			$own = @($strings.Keys | Where-Object { $strings[$_] -cne $english[$_] })
-			if ($own.Count -eq 0) {
-				$source = if ($From) { $From } else { "build $(Get-TableBuild $tables $locale)" }
-				throw ("$locale's texts are all the English ones in $source`: take them from an earlier build with " +
-					"-LocaleBuilds @{ $locale = '<build>' }")
+	foreach ($group in $stringsByLocale, $clientStringsByLocale) {
+		foreach ($locale in $group.Keys) {
+			if ($locale -ne "enUS") {
+				$strings = $group[$locale]
+				$own = @($strings.Keys | Where-Object { $strings[$_] -cne $english[$_] })
+				if ($own.Count -eq 0) {
+					$source = if ($From) { $From } else { "build $(Get-TableBuild $tables $locale)" }
+					throw ("$locale's texts are all the English ones in $source`: take them from an earlier build with " +
+						"-LocaleBuilds @{ $locale = '<build>' }")
+				}
 			}
 		}
 	}
@@ -261,9 +301,11 @@ finally {
 }
 
 # Strings each language gains and loses, against the file this run replaces
-$current = foreach ($locale in $stringsByLocale.Keys) {
-	foreach ($key in ($stringsByLocale[$locale].Keys | Sort-Object -CaseSensitive)) {
-		"$locale $key"
+$current = foreach ($group in $stringsByLocale, $clientStringsByLocale) {
+	foreach ($locale in $group.Keys) {
+		foreach ($key in ($group[$locale].Keys | Sort-Object -CaseSensitive)) {
+			"$locale $key"
+		}
 	}
 }
 $removals = @{
@@ -278,7 +320,7 @@ Assert-NoRemovals @removals
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add("-- Generated by scripts/update-locales.ps1 from the GlobalStrings, ChrClasses, SpellName and Spell of build")
 $lines.Add("-- $Build (https://wago.tools/db2). Don't edit it by hand: run the script again.")
-foreach ($locale in ($locales | Where-Object { $LocaleBuilds.ContainsKey($_) })) {
+foreach ($locale in (($locales + $clientOnlyLocales) | Where-Object { $LocaleBuilds.ContainsKey($_) })) {
 	$lines.Add("-- $locale's texts are those of build $($LocaleBuilds[$locale]).")
 }
 $lines.Add("-- These are Blizzard's texts, not covered by the addon's license.")
@@ -291,6 +333,15 @@ $lines.Add("ns.LOCALE_STRINGS = {")
 foreach ($locale in $stringsByLocale.Keys) {
 	$lines.Add("`t$locale = {")
 	$lines.AddRange([string[]]@(ConvertTo-LuaFields $stringsByLocale[$locale] "`t`t"))
+	$lines.Add("`t},")
+}
+$lines.Add("}")
+$lines.Add("")
+$lines.Add("-- Texts from spell descriptions (no client API gives them as words) for clients whose language isn't bundled")
+$lines.Add("ns.CLIENT_LOCALE_STRINGS = {")
+foreach ($locale in $clientStringsByLocale.Keys) {
+	$lines.Add("`t$locale = {")
+	$lines.AddRange([string[]]@(ConvertTo-LuaFields $clientStringsByLocale[$locale] "`t`t"))
 	$lines.Add("`t},")
 }
 $lines.Add("}")

@@ -587,15 +587,25 @@ describe("Scroll and other consumable Use lines", function()
 		)
 	end)
 
-	it("is in English, whole, on a client whose language isn't bundled, which lacks those words", function()
-		wow, ns = Setup(nil, "ruRU")
-		local line =
-			"Использование: Повышение выносливости на 10 ед. на 15 мин. и жуткое опьянение!"
-		assert.are.equal(
-			"+10 stamina (15 min) and gets you drunk to boot!",
-			select(2, ProcessUse(wow, line, 20875))[1].text
-		)
-	end)
+	it(
+		"says that Rumsey Rum gets you drunk in Russian on a ruRU client, and falls back to English when missing",
+		function()
+			wow, ns = Setup(nil, "ruRU")
+			local line =
+				"Использование: Повышение выносливости на 10 ед. на 15 мин. и жуткое опьянение!"
+			assert.are.equal(
+				"+10 к выносливости (15 мин) и жуткое опьянение!",
+				select(2, ProcessUse(wow, line, 20875))[1].text
+			)
+
+			wow, ns = Setup(nil, "ruRU")
+			ns.CLIENT_LOCALE_STRINGS.ruRU = nil
+			assert.are.equal(
+				"+10 stamina (15 min) and gets you drunk to boot!",
+				select(2, ProcessUse(wow, line, 20875))[1].text
+			)
+		end
+	)
 
 	it("leaves the line alone while the misc tab's checkbox is cleared, but not alchemy's", function()
 		ns.charDb.disabledTabs.misc = true
@@ -901,11 +911,10 @@ describe("On a client whose language isn't bundled (ruRU)", function()
 		it("drops the shared cooldown, written without a plural escape, and uses the client's words", function()
 			local consumed, lines = ProcessUse(wow, SNAPPER .. " (Восстановление: 1 с.)", 1249506)
 			assert.is_true(consumed)
-			-- The client has no words of its own for the experience from kills: Blizzard's English names it
 			assert.are.same({
 				"+530 здоровье (24 сек)",
 				"+10 к силе атаки (сытость, 15 мин)",
-				"+5% experience gained from kills",
+				"+5% опыта, получаемого за убийство противников",
 			}, LineTexts(lines))
 		end)
 

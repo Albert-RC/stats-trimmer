@@ -1377,6 +1377,26 @@ ns.LOCALE_STRINGS = {
 	},
 }
 
+-- Texts from spell descriptions (no client API gives them as words) for clients whose language isn't bundled
+ns.CLIENT_LOCALE_STRINGS = {
+	ruRU = {
+		DRUNK = "и жуткое опьянение!",
+		KILL_EXPERIENCE = "опыта, получаемого за убийство противников",
+	},
+	koKR = {
+		DRUNK = "술에 취하게 만듭니다.",
+		KILL_EXPERIENCE = "적을 처치하고 획득하는 경험치",
+	},
+	zhCN = {
+		DRUNK = "并使你酩酊大醉！",
+		KILL_EXPERIENCE = "击杀获得的经验值",
+	},
+	zhTW = {
+		DRUNK = "並使你酩酊大醉！",
+		KILL_EXPERIENCE = "擊殺獲得的經驗值",
+	},
+}
+
 -- Class file name (WARRIOR) -> male class name
 ns.LOCALE_CLASS_NAMES = {
 	enUS = {

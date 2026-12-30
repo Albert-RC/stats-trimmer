@@ -46,6 +46,30 @@ describe("update-locales.ps1", function()
 		}, InEveryLanguage("DRUNK"))
 	end)
 
+	it("bundles KILL_EXPERIENCE and DRUNK for non-Latin clients in CLIENT_LOCALE_STRINGS only", function()
+		assert.are.same({
+			ruRU = {
+				KILL_EXPERIENCE = "опыта, получаемого за убийство противников",
+				DRUNK = "и жуткое опьянение!",
+			},
+			koKR = {
+				KILL_EXPERIENCE = "적을 처치하고 획득하는 경험치",
+				DRUNK = "술에 취하게 만듭니다.",
+			},
+			zhCN = {
+				KILL_EXPERIENCE = "击杀获得的经验值",
+				DRUNK = "并使你酩酊大醉！",
+			},
+			zhTW = {
+				KILL_EXPERIENCE = "擊殺獲得的經驗值",
+				DRUNK = "並使你酩酊大醉！",
+			},
+		}, ns.CLIENT_LOCALE_STRINGS)
+		for _, locale in ipairs({ "ruRU", "koKR", "zhCN", "zhTW" }) do
+			assert.is_nil(ns.LOCALE_STRINGS[locale])
+		end
+	end)
+
 	it("names the misc tab with Blizzard's Miscellaneous", function()
 		assert.are.same({
 			enUS = "Miscellaneous",

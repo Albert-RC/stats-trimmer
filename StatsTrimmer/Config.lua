@@ -32,6 +32,7 @@ end
 -- own strings and the addon's English.
 ns.LOCALES = {}
 ns.LOCALE_STRINGS = {}
+ns.CLIENT_LOCALE_STRINGS = {}
 ns.LOCALE_CLASS_NAMES = {}
 -- What each food's, potion's, elixir's, flask's, scroll's and other consumable's Use line and each Shaman
 -- totem's spell description shows, filled by FoodData.lua, AlchemyData.lua, MiscData.lua and TotemData.lua.

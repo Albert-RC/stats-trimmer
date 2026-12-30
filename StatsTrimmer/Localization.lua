@@ -37,15 +37,20 @@ end
 
 -- Blizzard's texts that aren't GlobalStrings, by the name the bundled languages give them. The client gives spell
 -- names through C_Spell.GetSpellName. The experience from kills, and that Rumsey Rum gets you drunk, come from
--- spell descriptions, which no API gives as words: the client's language has the bundled ones, if any.
+-- spell descriptions, which no API gives as words: they come from the bundled languages, or from
+-- ns.CLIENT_LOCALE_STRINGS for clients whose language isn't bundled (ruRU, koKR, zhCN, zhTW).
+local function ClientSpellText(name)
+	local locale = GetLocale()
+	local strings = ns.LOCALE_STRINGS[locale] or ns.CLIENT_LOCALE_STRINGS[locale]
+	return strings and strings[name]
+end
+
 local CLIENT_TEXTS = {
 	KILL_EXPERIENCE = function()
-		local strings = ns.LOCALE_STRINGS[GetLocale()]
-		return strings and strings.KILL_EXPERIENCE
+		return ClientSpellText("KILL_EXPERIENCE")
 	end,
 	DRUNK = function()
-		local strings = ns.LOCALE_STRINGS[GetLocale()]
-		return strings and strings.DRUNK
+		return ClientSpellText("DRUNK")
 	end,
 	-- esES uses Blizzard's esMX HP_TEMPLATE ("%d p. de salud") even when following the client's language
 	HP_TEMPLATE = function()
